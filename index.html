@@ -421,6 +421,7 @@ function txRow(t) {
   else if (d.t === 'xfer') { title = 'โอน/ชำระ'; sub = acctName(d.a) + ' → ' + acctName(d.b); amt = fmt(v); }
   else { title = 'ปรับยอด'; sub = acctName(d.a); amt = signed(v).replace('-', '−'); cls = v >= 0 ? 'pos' : 'neg'; }
   if (d.note) sub += ' · ' + d.note;
+  if (d.tm) sub = d.tm + ' น. · ' + sub;
   return `<button type="button" class="item" data-tx="${esc(t.id)}"><span class="ic">${ICON[d.t] || '•'}</span><span class="mid"><div class="t1">${esc(title)}</div><div class="t2">${esc(sub)}</div></span><span class="amt ${cls}">${amt}</span></button>`;
 }
 function renderHome() {
@@ -439,10 +440,11 @@ function renderHome() {
       <div class="tile"><div class="label">ค้างจ่าย ${due.length} รายการ</div><div class="value">${fmt(sumAmt(due, x => x.r.data.amt))}</div></div>
       <div class="tile"><div class="label">รอรับ ${wait.length} รายการ</div><div class="value">${fmt(sumAmt(wait, x => x.r.data.amt))}</div></div>
       <div class="tile"><div class="label">รอเบิกบริษัท ${cl.length} รายการ</div><div class="value">${fmt(sumAmt(cl, x => x.c.data.amt))}</div></div></div></div>` : '';
-  const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || b.m - a.m).slice(0, 5);
+  const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || String(b.data.tm || '').localeCompare(String(a.data.tm || '')) || b.m - a.m).slice(0, 5);
   el.innerHTML = `
     ${joinHtml}
-    <div class="card hero"><div class="label">🏦 เงินในบัญชีธนาคาร (รวมทุกบัญชีธนาคาร)</div><div class="value ${c.bank < 0 ? 'neg' : ''}">${fmt(c.bank)}<small>บาท</small></div><div class="note" style="margin-top:4px">ยอดด้านล่างแสดงแยกกัน ไม่นำมารวมกับเงินในบัญชี</div></div>
+    <div class="card hero"><div class="label">🏦 เงินในบัญชีธนาคาร (รวมทุกบัญชีธนาคาร)</div><div class="value ${c.bank < 0 ? 'neg' : ''}">${fmt(c.bank)}<small>บาท</small></div><div class="note" style="margin-top:4px">ยอดด้านล่างแสดงแยกกัน ไม่นำมารวมกับเงินในบัญชี</div>
+      <div class="row" style="margin-top:12px;align-items:center"><button class="btn pri" id="cutBtn">✂️ ตัดยอด</button>${cuts().length ? `<button class="btn" id="cutLast">ดูการตัดยอดล่าสุด</button><span class="note">ครั้งที่ ${esc(cuts()[cuts().length - 1].data.n)} · ${atThai(cuts()[cuts().length - 1].data.at)}</span>` : '<span class="note">กดทุกครั้งที่เช็กยอดเงินในบัญชีตรงแล้ว โปรแกรมจะจำยอดไว้เทียบกับครั้งถัดไป</span>'}</div></div>
     <div class="tiles">
       <div class="tile"><div class="label">🤝 ลูกหนี้ค้างรับ</div><div class="value">${fmt(c.loan)}</div></div>
       <div class="tile"><div class="label">📈 การลงทุน</div><div class="value">${fmt(c.inv)}</div></div>
@@ -476,7 +478,7 @@ function renderTx() {
   const el = $('#tab-tx'), A = accts(), q = state.txQ.trim().toLowerCase();
   let list = txs().filter(t => (!state.txMonth || ym(t.data.d) === state.txMonth) && (!state.txAcct || t.data.a === state.txAcct || t.data.b === state.txAcct));
   if (q) list = list.filter(t => [t.data.cat, t.data.note, acctName(t.data.a), t.data.b ? acctName(t.data.b) : '', String(t.data.amt)].join(' ').toLowerCase().includes(q));
-  list.sort((a, b) => b.data.d.localeCompare(a.data.d) || b.m - a.m);
+  list.sort((a, b) => b.data.d.localeCompare(a.data.d) || String(b.data.tm || '').localeCompare(String(a.data.tm || '')) || b.m - a.m);
   let inc = 0, exp = 0; for (const t of list) { if (t.data.t === 'inc') inc += num(t.data.amt); else if (t.data.t === 'exp') exp += num(t.data.amt); }
   const shown = list.slice(0, 400); let html = '', day = '';
   for (const t of shown) {
@@ -1032,6 +1034,60 @@ function memoClick(t) {
   if (t.id === 'addGoal') { goalDialog(); return true; }
   return false;
 }
+/* ====================== "ตัดยอด": balance cut-off snapshots and the comparison between two of them ====================== */
+const CUT_GROUPS = [['bank', '🏦 บัญชีธนาคาร'], ['hand', '💵 เงินสด'], ['debt', '💳 หนี้บัตรเครดิต'], ['loan', '🤝 ลูกหนี้ค้างรับ'], ['inv', '📈 การลงทุน'], ['recv', '🏢 รอเบิกบริษัท']];
+const nowTm = () => fmtAt(new Date()).slice(11);
+function cuts() { return all('cut').sort((a, b) => String(a.data.at).localeCompare(String(b.data.at)) || a.m - b.m); }
+function makeCut() {
+  const c = calc(), C = cuts(), prev = C[C.length - 1], at = fmtAt(new Date()), bal = {}, names = {};
+  for (const a of accts()) { bal[a.id] = r2(c.bal[a.id]); names[a.id] = { n: a.data.name, t: a.data.type }; }
+  let inc = 0, exp = 0;
+  if (prev) for (const t of txs()) {
+    const s = t.data.d + 'T' + (t.data.tm || '00:00');
+    if (s > prev.data.at && s <= at) { if (t.data.t === 'inc') inc += num(t.data.amt); else if (t.data.t === 'exp') exp += num(t.data.amt); }
+  }
+  const id = uid('k_');
+  put('cut', id, { at, n: (prev ? num(prev.data.n) : 0) + 1, bal, names, inc: r2(inc), exp: r2(exp),
+    tot: { bank: r2(c.bank), hand: r2(c.hand), debt: r2(c.debt), inv: r2(c.inv), loan: r2(c.loan), recv: r2(c.recv) } });
+  render(); cutDialog(id);
+  if (cloud.pass) sync().then(ok => ok ? rpc('mn_cut_report', { p_pass: cloud.pass }) : null)
+    .then(r => { if (r) toast(r.ok ? 'ตัดยอดแล้ว และส่งรีพอร์ตเข้า LINE แล้ว' : 'ตัดยอดแล้ว (ยังไม่ได้ส่งเข้า LINE: ' + (ERR[r.error] || r.error) + ')'); }).catch(() => { /* offline: the cut is saved locally */ });
+}
+/* +/- wording with colour; for card debt an increase is the bad direction */
+function deltaHtml(oldV, nowV, moreIsBad) {
+  const d = r2(nowV - oldV); if (!d) return '<span class="note">ไม่เปลี่ยน</span>';
+  return `<span class="${(d > 0) !== !!moreIsBad ? 'pos' : 'neg'}">${d > 0 ? 'บวก +' : 'ลบ −'}${fmt(Math.abs(d))}</span>`;
+}
+function cutDialog(id) {
+  const C = cuts(), i = C.findIndex(x => x.id === id); if (i < 0) return;
+  const cur = C[i].data, prev = i > 0 ? C[i - 1].data : null;
+  let body;
+  if (!prev) {
+    body = `<p class="note" style="margin-bottom:10px">ตัดยอดครั้งแรก ใช้เป็นยอดตั้งต้นสำหรับเทียบครั้งต่อไป</p>
+      <table><tr><th>ส่วน</th><th>ยอดตอนตัด</th></tr>${CUT_GROUPS.filter(g => num(cur.tot[g[0]])).map(g => `<tr><td>${g[1]}</td><td>${fmt(num(cur.tot[g[0]]))}</td></tr>`).join('')}</table>`;
+  } else {
+    const ids = [...new Set(Object.keys(cur.bal || {}).concat(Object.keys(prev.bal || {})))];
+    const rows = ids.map(k => { const nm = (cur.names && cur.names[k]) || (prev.names && prev.names[k]) || { n: k, t: '' }, cr = nm.t === 'credit';
+      const nb = num((cur.bal || {})[k]), ob = num((prev.bal || {})[k]); return { n: nm.n + (cr ? ' (หนี้บัตร)' : ''), ob: cr ? -ob : ob, nb: cr ? -nb : nb, cr, d: Math.abs(nb - ob) }; })
+      .filter(x => r2(x.d)).sort((a, b) => b.d - a.d);
+    body = `<p class="note" style="margin-bottom:10px">เทียบกับครั้งที่ ${esc(prev.n)} เมื่อ ${atThai(prev.at)}</p>
+      <div class="tiles" style="grid-template-columns:1fr 1fr"><div class="tile"><div class="label">รายรับระหว่างนี้</div><div class="value pos">+${fmt(num(cur.inc))}</div></div><div class="tile"><div class="label">รายจ่ายระหว่างนี้</div><div class="value neg">−${fmt(num(cur.exp))}</div></div></div>
+      <h3 style="font-size:15px;margin:4px 0 0">ยอดรวมแต่ละส่วน</h3>
+      <table><tr><th>ส่วน</th><th>เดิม</th><th>ตอนนี้</th><th>เปลี่ยน</th></tr>${CUT_GROUPS.filter(g => num(cur.tot[g[0]]) || num(prev.tot[g[0]])).map(g =>
+        `<tr><td>${g[1]}</td><td>${fmt(num(prev.tot[g[0]]))}</td><td><b>${fmt(num(cur.tot[g[0]]))}</b></td><td>${deltaHtml(num(prev.tot[g[0]]), num(cur.tot[g[0]]), g[0] === 'debt')}</td></tr>`).join('')}</table>
+      <h3 style="font-size:15px;margin:14px 0 0">บัญชีที่ยอดเปลี่ยน</h3>
+      ${rows.length ? `<table><tr><th>บัญชี</th><th>เดิม</th><th>ตอนนี้</th><th>เปลี่ยน</th></tr>${rows.map(x => `<tr><td>${esc(x.n)}</td><td>${fmt(x.ob)}</td><td><b>${fmt(x.nb)}</b></td><td>${deltaHtml(x.ob, x.nb, x.cr)}</td></tr>`).join('')}</table>` : '<p class="note" style="margin-top:6px">ไม่มีบัญชีไหนเปลี่ยนจากครั้งก่อน</p>'}`;
+  }
+  openDlg(`<form id="kf"><h2>✂️ ตัดยอดครั้งที่ ${esc(cur.n)}</h2><p class="note" style="margin:-8px 0 8px">${atThai(cur.at)}</p>
+    <div style="overflow-x:auto">${body}</div>
+    <div class="row end">${i === C.length - 1 ? '<button type="button" class="btn danger" id="cutDel" style="margin-right:auto">ลบครั้งนี้</button>' : ''}${i > 0 ? '<button type="button" class="btn" id="cutPrev">‹ ครั้งก่อน</button>' : ''}${i < C.length - 1 ? '<button type="button" class="btn" id="cutNext">ครั้งถัดไป ›</button>' : ''}${cloud.pass && i === C.length - 1 ? '<button type="button" class="btn" id="cutSend">ส่งเข้า LINE</button>' : ''}<button type="button" class="btn pri" data-close>ปิด</button></div></form>`);
+  if ($('#cutPrev')) $('#cutPrev').onclick = () => cutDialog(C[i - 1].id);
+  if ($('#cutNext')) $('#cutNext').onclick = () => cutDialog(C[i + 1].id);
+  if ($('#cutDel')) $('#cutDel').onclick = () => { removeRec(id); dlg.close(); render(); toast('ลบการตัดยอดครั้งนี้แล้ว'); };
+  if ($('#cutSend')) $('#cutSend').onclick = async () => {
+    try { await sync(); const r = await rpc('mn_cut_report', { p_pass: cloud.pass }); toast(r.ok ? 'ส่งรีพอร์ตเข้า LINE แล้ว' : (ERR[r.error] || 'ส่งไม่สำเร็จ: ' + r.error)); } catch (e) { toast('ส่งไม่ได้ ตรวจสอบอินเทอร์เน็ต'); }
+  };
+}
 const RENDER = { mode: renderMode, memo: renderMemo, goal: renderGoal, home: renderHome, tx: renderTx, rec: renderRec, debt: renderDebt, acct: renderAcct, set: renderSet };
 function render() { RENDER[state.tab](); setChip(); }
 function go(tab) {
@@ -1046,7 +1102,7 @@ function go(tab) {
 }
 function setChip() {
   const c = $('#chip');
-  c.textContent = !cloud.pass ? (state.setup ? 'ใส่รหัสเพื่อซิงก์' : 'เก็บในเครื่องนี้') : syncing ? 'กำลังซิงก์…' : cloud.err ? (cloud.err === 'offline' ? 'ออฟไลน์ · รอซิงก์' : 'ซิงก์ไม่สำเร็จ') : cloud.dirty.length ? 'รอซิงก์ ' + cloud.dirty.length : 'ซิงก์แล้ว ✓';
+  c.textContent = !cloud.pass ? (state.setup ? '🔗 ยังไม่เชื่อม' : 'เก็บในเครื่องนี้') : syncing ? '🔄 กำลังซิงก์…' : cloud.err ? (cloud.err === 'offline' ? '⚠️ ออฟไลน์' : '⚠️ ซิงก์ไม่ได้') : cloud.dirty.length ? '🔄 รอส่ง ' + cloud.dirty.length : '🔄 ซิงก์ ✓';
 }
 
 /* ---------- dialogs ---------- */
@@ -1059,7 +1115,7 @@ function acctOptions(sel, types) {
 function txDialog(id, preset) {
   if (!accts().length) pickAcct('cash');
   const old = id ? db.recs[id] : null;
-  const d = old ? Object.assign({}, old.data) : Object.assign({ t: 'exp', d: today(), amt: '', a: localStorage.getItem(LAST) || '', b: '', cat: '', note: '' }, preset || {});
+  const d = old ? Object.assign({}, old.data) : Object.assign({ t: 'exp', d: today(), tm: nowTm(), amt: '', a: localStorage.getItem(LAST) || '', b: '', cat: '', note: '' }, preset || {});
   const isAdj = d.t === 'adj';
   let adding = false;                                  /* true while the "new category" box is open */
   const typeOf = aid => (db.recs[aid] && !db.recs[aid].del) ? db.recs[aid].data.type : '';
@@ -1084,11 +1140,12 @@ function txDialog(id, preset) {
       ${d.t === 'exp' || d.t === 'inc' ? `<label class="f"><span>${d.t === 'exp' ? 'จ่ายหมวดไหน' : 'รับจากอะไร'}</span><select name="cat">${catList.map(c => `<option ${d.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` + (adding
         ? `<div class="f"><span>ชื่อหมวดใหม่</span><div class="row" style="flex-wrap:nowrap"><input id="newCat" maxlength="40" placeholder="${d.t === 'exp' ? 'เช่น ค่าเทอมลูก' : 'เช่น ค่าคอมมิชชัน'}"><button type="button" class="btn" id="newCatOk">เพิ่ม</button></div></div>`
         : `<div class="row" style="margin:-4px 0 10px"><button type="button" class="btn sm" id="catAdd">+ เพิ่มหมวดใหม่</button></div>`) : ''}
-      <label class="f"><span>วันที่</span><input name="d" type="date" required value="${esc(d.d)}"></label>
+      <div class="grid2"><label class="f"><span>วันที่</span><input name="d" type="date" required value="${esc(d.d)}"></label>
+      <label class="f"><span>เวลา</span><input name="tm" type="time" value="${esc(d.tm || '')}"></label></div>
       <label class="f"><span>บันทึกช่วยจำ (ไม่บังคับ)</span><input name="note" maxlength="200" value="${esc(d.note || '')}"></label>
       <div class="row end">${old ? '<button type="button" class="btn danger" id="txDel" style="margin-right:auto">ลบ</button>' : ''}<button type="button" class="btn" data-close>ยกเลิก</button><button class="btn ${d.t === 'exp' ? 'pay' : d.t === 'inc' ? 'recv' : 'pri'}">${d.t === 'exp' ? '💸 บันทึกรายจ่าย' : d.t === 'inc' ? '💰 บันทึกรายรับ' : 'บันทึก'}</button></div></form>`);
     const f = $('#txf');
-    const grab = () => { const fd = new FormData(f); for (const k of ['amt', 'd', 'a', 'b', 'cat', 'note']) if (fd.has(k)) d[k] = fd.get(k); };
+    const grab = () => { const fd = new FormData(f); for (const k of ['amt', 'd', 'tm', 'a', 'b', 'cat', 'note']) if (fd.has(k)) d[k] = fd.get(k); };
     f.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { grab(); d.t = b.dataset.t; d.cat = ''; adding = false; draw(); });
     if ($('#catAdd')) $('#catAdd').onclick = () => { grab(); adding = true; draw(); $('#newCat').focus(); };
     if ($('#newCatOk')) {
@@ -1108,6 +1165,7 @@ function txDialog(id, preset) {
       if (isAdj && amt === 0) return toast('จำนวนเงินต้องไม่เป็น 0');
       if (d.t === 'xfer' && d.a === d.b) return toast('บัญชีต้นทางและปลายทางต้องต่างกัน');
       const data = { d: d.d, t: d.t, amt, a: d.a, note: (d.note || '').trim() };
+      if (d.tm) data.tm = d.tm;
       if (d.t === 'xfer') data.b = d.b;
       if (d.t === 'exp' || d.t === 'inc') data.cat = d.cat || 'อื่นๆ';
       for (const k of ['rec', 'rm', 'claim', 'cr', 'debt', 'dr']) if (d[k]) data[k] = d[k];       /* links to a recurring item / company claim */
@@ -1297,11 +1355,13 @@ $('#fabMemo').onclick = () => { if (state.tab === 'goal') goalDialog(); else not
 $('#gear').onclick = () => go('set');
 $('#fabPay').onclick = () => txDialog(null, { t: 'exp' });
 $('#fabRecv').onclick = () => txDialog(null, { t: 'inc' });
-$('#chip').onclick = () => { if (cloud.pass) sync().then(ok => toast(ok ? 'ซิงก์แล้ว' : 'ยังซิงก์ไม่ได้ จะลองใหม่อัตโนมัติ')); else go('set'); };
+$('#chip').onclick = () => { if (cloud.pass) sync().then(ok => { if (ok && !dlg.open) render(); toast(ok ? 'ซิงก์ข้อมูลแล้ว ตรงกันทุกเครื่อง (' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.)' : 'ยังซิงก์ไม่ได้ ตรวจสอบอินเทอร์เน็ต ระบบจะลองใหม่เอง'); }); else go('set'); };
 document.querySelector('main').addEventListener('click', async ev => {
   const t = ev.target.closest('button'); if (!t) return;
   const ds = t.dataset;
   if (memoClick(t)) return;
+  if (t.id === 'cutBtn') return makeCut();
+  if (t.id === 'cutLast') { const C = cuts(); return C.length ? cutDialog(C[C.length - 1].id) : null; }
   if (ds.go) return go(ds.go);
   if (ds.tx) return txDialog(ds.tx);
   if (ds.range) { state.range = +ds.range; return render(); }
@@ -1358,7 +1418,7 @@ document.querySelector('main').addEventListener('change', ev => {
     t.files[0].text().then(txt => {
       const j = JSON.parse(txt); if (!j || j.app !== 'moneyBook' || typeof j.recs !== 'object') throw new Error('bad');
       let n = 0;
-      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt', 'topic', 'note', 'goal'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
+      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt', 'topic', 'note', 'goal', 'cut'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
       persist(); scheduleSync(); render(); toast('นำเข้า ' + n + ' รายการ');
     }).catch(() => toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของโปรแกรม'));
   }
@@ -1367,7 +1427,7 @@ document.querySelector('main').addEventListener('input', ev => { if (ev.target.i
 let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (state.tab === 'home') renderHome(); }, 150); });
 window.addEventListener('online', () => sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-setInterval(() => { if (!document.hidden) sync(); }, 60000);
+setInterval(() => { if (!document.hidden) sync(); }, 20000);
 
 /* Online by default: the first time the program is opened it creates a random connection key, keeps it in this browser,
    and from then on every change is saved to the cloud automatically. Other devices join with that key (settings tab). */
