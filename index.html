@@ -280,7 +280,8 @@ function calc() {
     const b = bal[a.id];
     if (a.data.type === 'credit') debt -= b; else if (a.data.type === 'invest') inv += b; else if (a.data.type === 'recv') recv += b; else if (a.data.type === 'loan') loan += b; else cash += b;
   }
-  return { bal, cost, gain, cash, debt, inv, recv, loan, net: cash - debt + inv + recv + loan };
+  const bank = accts().filter(a => a.data.type === 'bank').reduce((s, a) => s + bal[a.id], 0);
+  return { bal, cost, gain, cash, bank, hand: cash - bank, debt, inv, recv, loan, net: cash - debt + inv + recv + loan };
 }
 /* effect of one transaction on net worth (only accounts that still exist count) */
 function netEffect(t, bal) {
@@ -291,9 +292,10 @@ function netEffect(t, bal) {
   return e;
 }
 function netSeries(days, c) {
-  const end = today(), delta = {}; let after = 0;
-  for (const t of txs()) { const e = netEffect(t, c.bal); if (!e) continue; if (t.data.d > end) after += e; else delta[t.data.d] = (delta[t.data.d] || 0) + e; }
-  const out = []; let v = c.net - after, d = end;
+  const end = today(), delta = {}, banks = {}; let after = 0;
+  for (const a of accts()) if (a.data.type === 'bank') banks[a.id] = 1;
+  for (const t of txs()) { const e = netEffect(t, banks); if (!e) continue; if (t.data.d > end) after += e; else delta[t.data.d] = (delta[t.data.d] || 0) + e; }
+  const out = []; let v = c.bank - after, d = end;
   for (let i = 0; i < days; i++) { out.push({ d, v: r2(v) }); v -= (delta[d] || 0); d = addDays(d, -1); }
   return out.reverse();
 }
@@ -344,7 +346,7 @@ function drawLine(chart, pts) {
   s += `<path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
   s += `<circle cx="${X(n - 1)}" cy="${Y(pts[n - 1].v)}" r="5" fill="var(--s1)" stroke="var(--card)" stroke-width="2"/>`;
   s += `<line class="axis" id="cx" y1="${m.t}" y2="${m.t + ph}" visibility="hidden"/><circle id="cd" r="5" fill="var(--s1)" stroke="var(--card)" stroke-width="2" visibility="hidden"/>`;
-  chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟทรัพย์สินสุทธิรายวัน">${s}</svg><div class="tip" hidden></div>`;
+  chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟเงินในบัญชีธนาคารรายวัน">${s}</svg><div class="tip" hidden></div>`;
   const svg = $('svg', chart), cx = $('#cx', chart), cd = $('#cd', chart);
   const move = ev => {
     const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
@@ -414,11 +416,13 @@ function renderHome() {
   const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || b.m - a.m).slice(0, 5);
   el.innerHTML = `
     ${joinHtml}
-    <div class="card hero"><div class="label">ยอดเงินคงเหลือสุทธิ (ทรัพย์สิน + เงินรอเบิก + ลูกหนี้ − หนี้บัตร)</div><div class="value ${c.net < 0 ? 'neg' : ''}">${fmt(c.net)}<small>บาท</small></div></div>
+    <div class="card hero"><div class="label">🏦 เงินในบัญชีธนาคาร (รวมทุกบัญชีธนาคาร)</div><div class="value ${c.bank < 0 ? 'neg' : ''}">${fmt(c.bank)}<small>บาท</small></div><div class="note" style="margin-top:4px">ยอดด้านล่างแสดงแยกกัน ไม่นำมารวมกับเงินในบัญชี</div></div>
     <div class="tiles">
-      <div class="tile"><div class="label">เงินสด/ธนาคาร</div><div class="value">${fmt(c.cash)}</div></div>
-      <div class="tile"><div class="label">หนี้บัตรเครดิต</div><div class="value">${fmt(c.debt)}</div></div>
-      <div class="tile"><div class="label">พอร์ตลงทุน</div><div class="value">${fmt(c.inv)}</div></div>
+      <div class="tile"><div class="label">🤝 ลูกหนี้ค้างรับ</div><div class="value">${fmt(c.loan)}</div></div>
+      <div class="tile"><div class="label">📈 การลงทุน</div><div class="value">${fmt(c.inv)}</div></div>
+      <div class="tile"><div class="label">💵 เงินสด</div><div class="value ${c.hand < 0 ? 'neg' : ''}">${fmt(c.hand)}</div></div>
+      <div class="tile"><div class="label">💳 หนี้บัตรเครดิต</div><div class="value">${fmt(c.debt)}</div></div>
+      <div class="tile"><div class="label">🏢 รอเบิกบริษัท</div><div class="value">${fmt(c.recv)}</div></div>
     </div>
     <div class="tiles">
       <div class="tile"><div class="label">รายรับเดือนนี้</div><div class="value">${fmt(cur.inc)}</div></div>
@@ -426,7 +430,7 @@ function renderHome() {
       <div class="tile"><div class="label">คงเหลือเดือนนี้</div><div class="value ${left < 0 ? 'neg' : left > 0 ? 'pos' : ''}">${signed(left)}</div></div>
     </div>
     ${pendHtml}
-    <div class="card"><div class="head"><div><h2>ยอดเงินคงเหลือสุทธิย้อนหลัง</h2><div class="sub">บาท · รวมทุกบัญชี หักหนี้บัตรเครดิต</div></div>
+    <div class="card"><div class="head"><div><h2>เงินในบัญชีธนาคารย้อนหลัง</h2><div class="sub">บาท · เฉพาะบัญชีธนาคาร ไม่รวมเงินสด ลูกหนี้ และการลงทุน</div></div>
       <div class="seg" id="rangeSeg">${[[30, '30 วัน'], [90, '90 วัน'], [365, '1 ปี']].map(r => `<button type="button" data-range="${r[0]}" class="${state.range === r[0] ? 'on' : ''}">${r[1]}</button>`).join('')}</div></div>
       <div class="chart" id="chLine"></div></div>
     <div class="card"><div class="head"><div><h2>รายรับ–รายจ่าย 6 เดือนล่าสุด</h2><div class="sub">บาท · ไม่นับการโอนระหว่างบัญชีและการปรับยอด</div></div>
@@ -493,7 +497,7 @@ function renderAcct() {
     }).join('');
     return `<div class="card"><div class="head"><div><h2>${title}</h2><div class="sub">${subText || 'รวม ' + fmt(total) + ' บาท'}</div></div><div class="row">${addType === 'bank' && rows ? '<button class="btn sm pri" id="bulkBal">อัปเดตยอดทุกบัญชี</button>' : ''}${addType === 'credit' && rows ? '<button class="btn sm pri" id="bulkCard">อัปเดตวงเงินทุกบัตร</button>' : ''}${addType === 'invest' && rows ? '<button class="btn sm pri" id="bulkInv">อัปเดตมูลค่าทุกพอร์ต</button>' : ''}<button class="btn sm" data-addacct="${addType}">+ ${addLabel}</button></div></div>${rows || `<div class="empty">ยังไม่มีรายการ</div>`}</div>`;
   };
-  el.innerHTML = sect(['cash', 'bank'], 'เงินสด/บัญชีธนาคาร', c.cash, 'bank', 'เพิ่มบัญชี')
+  el.innerHTML = sect(['cash', 'bank'], 'บัญชีธนาคาร / เงินสด', c.cash, 'bank', 'เพิ่มบัญชี', 'รวมบัญชีธนาคาร ' + fmt(c.bank) + ' บาท · เงินสด ' + fmt(c.hand) + ' บาท')
     + sect(['credit'], 'บัตรเครดิต', c.debt, 'credit', 'เพิ่มบัตร', cardSub)
     + sect(['invest'], 'พอร์ตการลงทุน', c.inv, 'invest', 'เพิ่มพอร์ต');
 }
