@@ -154,11 +154,12 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><h1>บันทึกการเงิน</h1><button class="chip" id="chip" type="button"></button></div></header>
+<header class="top"><div class="wrap"><h1>บันทึกการเงิน</h1><div class="row" style="flex-wrap:nowrap;gap:6px"><button class="chip" id="chip" type="button"></button><button class="chip" id="gear" type="button" aria-label="ตั้งค่า">⚙️ ตั้งค่า</button></div></div></header>
 <main class="wrap">
   <section class="tab on" id="tab-home"></section>
   <section class="tab" id="tab-tx"></section>
   <section class="tab" id="tab-rec"></section>
+  <section class="tab" id="tab-debt"></section>
   <section class="tab" id="tab-acct"></section>
   <section class="tab" id="tab-set"></section>
 </main>
@@ -168,8 +169,8 @@
   <button type="button" class="fab pay" id="fabPay" aria-label="จดรายจ่าย"><span class="plus">−</span><span>จ่าย</span></button>
   <button type="button" class="fab recv" id="fabRecv" aria-label="จดรายรับ"><span class="plus">+</span><span>รับ</span></button>
   <button type="button" data-tab="rec"><span class="e">📅</span>ประจำ</button>
+  <button type="button" data-tab="debt"><span class="e">🤝</span>ลูกหนี้</button>
   <button type="button" data-tab="acct"><span class="e">🏦</span>บัญชี</button>
-  <button type="button" data-tab="set"><span class="e">⚙️</span>ตั้งค่า</button>
 </div></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" hidden></div>
@@ -180,7 +181,7 @@ const CLOUD_URL = 'https://vhrexjmzdcvlojzanvum.supabase.co';
 const CLOUD_KEY = 'sb_publishable_47xRsvJMYfqk1XSlW6qjaQ_8ABKblB5';
 const APP_URL = 'https://omegaesarn999-creator.github.io/money-book/';
 const LS = 'moneyBook.v1', LSC = 'moneyBook.cloud';
-const TYPES = { cash: 'เงินสด', bank: 'บัญชีธนาคาร', credit: 'บัตรเครดิต', invest: 'พอร์ตลงทุน', recv: 'รอเบิกจากบริษัท' };
+const TYPES = { cash: 'เงินสด', bank: 'บัญชีธนาคาร', credit: 'บัตรเครดิต', invest: 'พอร์ตลงทุน', recv: 'รอเบิกจากบริษัท', loan: 'ลูกหนี้' };
 const ICON = { exp: '💸', inc: '💰', xfer: '🔁', adj: '✏️' };
 const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const DOW = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
@@ -274,12 +275,12 @@ function calc() {
     else if (d.t === 'xfer') { add(d.a, -v); add(d.b, v); }
     else if (d.t === 'adj') add(d.a, v, true);
   }
-  let cash = 0, debt = 0, inv = 0, recv = 0;
+  let cash = 0, debt = 0, inv = 0, recv = 0, loan = 0;
   for (const a of accts()) {
     const b = bal[a.id];
-    if (a.data.type === 'credit') debt -= b; else if (a.data.type === 'invest') inv += b; else if (a.data.type === 'recv') recv += b; else cash += b;
+    if (a.data.type === 'credit') debt -= b; else if (a.data.type === 'invest') inv += b; else if (a.data.type === 'recv') recv += b; else if (a.data.type === 'loan') loan += b; else cash += b;
   }
-  return { bal, cost, gain, cash, debt, inv, recv, net: cash - debt + inv + recv };
+  return { bal, cost, gain, cash, debt, inv, recv, loan, net: cash - debt + inv + recv + loan };
 }
 /* effect of one transaction on net worth (only accounts that still exist count) */
 function netEffect(t, bal) {
@@ -400,8 +401,8 @@ function renderHome() {
     el.innerHTML = `<div class="card"><h2>เริ่มต้นใช้งาน</h2><p class="sub" style="margin:6px 0 14px">เพิ่มบัญชีของคุณก่อน เช่น เงินสด บัญชีธนาคาร บัตรเครดิต หรือพอร์ตลงทุน แล้วจึงเริ่มจดรายรับรายจ่าย</p><div class="row"><button class="btn pri" data-go="acct">เพิ่มบัญชีแรก</button><button class="btn" data-go="set">มีข้อมูลในคลาวด์อยู่แล้ว</button></div></div>`;
     return;
   }
-  const joinHtml = (!cloud.pass && state.setup) ? `<div class="card"><div class="head"><div><h2>เชื่อมกับข้อมูลออนไลน์ของคุณ</h2><div class="sub">เครื่องนี้ยังไม่ได้เชื่อม ใส่รหัสเชื่อมต่อ (ดูได้ที่แท็บตั้งค่าในเครื่องที่ใช้อยู่) เพื่อดึงข้อมูลมาและจดต่อได้เลย</div></div></div>
-      <label class="f"><span>รหัสเชื่อมต่อ</span><input type="password" id="homeKey" autocomplete="current-password" autocapitalize="characters"></label><button class="btn pri" id="homeJoin">เชื่อมต่อ</button></div>` : '';
+  const joinHtml = (!cloud.pass && state.setup) ? `<div class="card"><div class="head"><div><h2>เชื่อมกับข้อมูลออนไลน์ของคุณ</h2><div class="sub">เครื่องนี้ยังไม่ได้เชื่อม ที่คอมหรือเครื่องที่ใช้อยู่ ให้กด “⚙️ ตั้งค่า” → “ขอรหัสจับคู่ 6 หลัก” แล้วพิมพ์เลข 6 หลักนั้นที่นี่</div></div></div>
+      <label class="f"><span>รหัสจับคู่ 6 หลัก (หรือรหัสเชื่อมต่อแบบยาว)</span><input type="text" id="homeKey" inputmode="numeric" autocomplete="off" placeholder="เช่น 123456" style="font-size:22px;letter-spacing:3px"></label><button class="btn pri" id="homeJoin">เชื่อมต่อ</button></div>` : '';
   const mt = monthTotals(6), cur = mt[mt.length - 1], left = cur.inc - cur.exp;
   const ct = catTotals(state.catMonth), cmax = ct.length ? ct[0].v : 1, csum = ct.reduce((s, x) => s + x.v, 0);
   const rs = recStatus(ym(today())), due = rs.filter(x => x.r.data.dir !== 'inc' && !x.tx), wait = rs.filter(x => x.r.data.dir === 'inc' && !x.tx), cl = claimList().filter(x => !x.tx);
@@ -413,7 +414,7 @@ function renderHome() {
   const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || b.m - a.m).slice(0, 5);
   el.innerHTML = `
     ${joinHtml}
-    <div class="card hero"><div class="label">ยอดเงินคงเหลือสุทธิ (ทรัพย์สิน + เงินรอเบิก − หนี้บัตร)</div><div class="value ${c.net < 0 ? 'neg' : ''}">${fmt(c.net)}<small>บาท</small></div></div>
+    <div class="card hero"><div class="label">ยอดเงินคงเหลือสุทธิ (ทรัพย์สิน + เงินรอเบิก + ลูกหนี้ − หนี้บัตร)</div><div class="value ${c.net < 0 ? 'neg' : ''}">${fmt(c.net)}<small>บาท</small></div></div>
     <div class="tiles">
       <div class="tile"><div class="label">เงินสด/ธนาคาร</div><div class="value">${fmt(c.cash)}</div></div>
       <div class="tile"><div class="label">หนี้บัตรเครดิต</div><div class="value">${fmt(c.debt)}</div></div>
@@ -501,7 +502,8 @@ function renderSet() {
   let cloudHtml;
   if (on) {
     cloudHtml = `<p class="note">เชื่อมต่อแล้ว ข้อมูลซิงก์อัตโนมัติทุกเครื่องที่ใส่รหัสเดียวกัน${cloud.last ? ' · ซิงก์ล่าสุด ' + new Date(cloud.last).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : ''}${cloud.dirty.length ? ' · รอส่ง ' + cloud.dirty.length + ' รายการ' : ''}</p>
-      <div class="row" style="margin:10px 0 14px"><button class="btn" id="syncNow">ซิงก์ตอนนี้</button></div>
+      <div class="row" style="margin:10px 0 14px"><button class="btn pri" id="pairStart">📱 ขอรหัสจับคู่ 6 หลัก (เชื่อมมือถือ/เครื่องอื่น)</button><button class="btn" id="syncNow">ซิงก์ตอนนี้</button></div>
+      ${state.pair ? `<pre class="preview" style="font-size:34px;text-align:center;letter-spacing:6px;font-weight:600;margin:0 0 6px">${esc(state.pair)}</pre><p class="note" style="margin-bottom:14px">เปิดโปรแกรมบนมือถือ แล้วพิมพ์เลข 6 หลักนี้ในช่อง “รหัสจับคู่” ภายใน 10 นาที (ใช้ได้ครั้งเดียว ขอใหม่ได้เรื่อย ๆ)</p>` : ''}
       <label class="f"><span>รหัสเชื่อมต่อ — ใช้ใส่ในเครื่องอื่น (มือถือ/คอมอีกเครื่อง) เพื่อเห็นข้อมูลเดียวกัน เก็บเป็นความลับและจดไว้ในที่ปลอดภัย</span><input id="keyBox" type="password" readonly value="${esc(cloud.pass)}"></label>
       <div class="row" style="margin-bottom:14px"><button class="btn sm" id="keyShow">แสดง/ซ่อนรหัส</button><button class="btn sm" id="keyCopy">คัดลอกรหัส</button></div>
       <label class="f"><span>เปลี่ยนเป็นรหัสที่จำง่ายขึ้น (อย่างน้อย 6 ตัว) — เครื่องอื่นต้องใส่รหัสใหม่อีกครั้ง</span><input id="newPass" type="password" autocomplete="new-password"></label>
@@ -514,7 +516,7 @@ function renderSet() {
       <div class="grid2" style="margin-top:10px"><label class="f"><span>รหัสส่วนตัว</span><input type="password" id="p1" autocomplete="new-password"></label><label class="f"><span>ยืนยันรหัส</span><input type="password" id="p2" autocomplete="new-password"></label></div>
       <button class="btn pri" id="cloudSetup">ตั้งรหัสและเชื่อมต่อ</button>`;
   } else {
-    cloudHtml = `<p class="note">ใส่รหัสส่วนตัวที่ตั้งไว้ เพื่อดึงข้อมูลมาที่เครื่องนี้และซิงก์ต่อเนื่อง</p>
+    cloudHtml = `<p class="note">ใส่รหัสจับคู่ 6 หลัก (ขอได้จากเครื่องที่เชื่อมอยู่แล้ว: ตั้งค่า → ขอรหัสจับคู่) หรือรหัสเชื่อมต่อแบบยาว เพื่อดึงข้อมูลมาที่เครื่องนี้</p>
       <label class="f" style="margin-top:10px"><span>รหัสส่วนตัว</span><input type="password" id="p1" autocomplete="current-password"></label><button class="btn pri" id="cloudJoin">เชื่อมต่อ</button>`;
   }
   let lineHtml;
@@ -709,7 +711,89 @@ function claimGot(id) {
     dlg.close(); render(); toast('บันทึกว่าได้รับเงินคืนแล้ว');
   };
 }
-const RENDER = { home: renderHome, tx: renderTx, rec: renderRec, acct: renderAcct, set: renderSet };
+/* ---------- debtors: people who owe me money ---------- */
+function loanAcct() {
+  if (!db.recs.a_loan || db.recs.a_loan.del) put('acct', 'a_loan', { name: 'ลูกหนี้', type: 'loan', open: 0, order: 98 });
+  return 'a_loan';
+}
+function debtList() {
+  const paid = {}, last = {};
+  for (const t of txs()) if (t.data.debt && t.data.dr) { paid[t.data.debt] = (paid[t.data.debt] || 0) + num(t.data.amt); if (!last[t.data.debt] || t.data.d > last[t.data.debt]) last[t.data.debt] = t.data.d; }
+  return all('debt').map(r => { const got = r2(paid[r.id] || 0); return { r, got, left: r2(num(r.data.amt) - got), last: last[r.id] || '' }; })
+    .sort((a, b) => ((a.left <= 0) - (b.left <= 0)) || String(a.r.data.due || '9999').localeCompare(String(b.r.data.due || '9999')) || String(b.r.data.d).localeCompare(String(a.r.data.d)));
+}
+function renderDebt() {
+  const el = $('#tab-debt'), L = debtList(), open = L.filter(x => x.left > 0), done = L.filter(x => x.left <= 0).slice(0, 10), td = today();
+  const row = x => {
+    const d = x.r.data, amt = num(d.amt), late = d.due && d.due < td && x.left > 0;
+    return `<div class="acct"><div class="mid"><div><b>${esc(d.name)}</b>${d.note ? ' <span class="note">' + esc(d.note) + '</span>' : ''}</div>
+      <div class="note">ให้ยืม ${dThai(d.d)} · ${fmt(amt)} บาท${d.due ? ' · กำหนดคืน ' + dThai(d.due) + (late ? ' <span class="neg">(เลยกำหนด)</span>' : '') : ''}${x.got > 0 ? ' · รับคืนแล้ว ' + fmt(x.got) : ''}</div>
+      <div class="meter"><i style="width:${(amt > 0 ? Math.min(100, x.got / amt * 100) : 0).toFixed(1)}%"></i></div></div>
+      <div style="text-align:right"><div class="bal ${late ? 'neg' : ''}">${fmt(Math.max(0, x.left))}</div><div class="note">ค้างรับ</div></div>
+      <div class="row" style="flex-basis:100%">${x.left > 0
+        ? `<button class="btn sm recv" data-debtpay="${esc(x.r.id)}">💰 รับชำระ</button>`
+        : `<span class="btn sm done" style="cursor:default">✓ รับคืนครบแล้ว${x.last ? ' ' + dThai(x.last) : ''}</span>`}
+        <button class="btn sm" data-editdebt="${esc(x.r.id)}">แก้ไข</button></div></div>`;
+  };
+  el.innerHTML = `
+    <div class="card"><div class="head"><div><h2>ลูกหนี้</h2><div class="sub">ค้างรับ ${open.length} ราย รวม ${fmt(sumAmt(open, x => x.left))} บาท</div></div><button class="btn sm pri" id="addDebt">+ เพิ่มลูกหนี้</button></div>
+      ${open.map(row).join('') || '<div class="empty">ไม่มีลูกหนี้ค้างรับ กด “+ เพิ่มลูกหนี้” เมื่อให้ใครยืมเงิน</div>'}
+      ${done.length ? '<p class="secttl">รับคืนครบแล้ว (ล่าสุด)</p>' + done.map(row).join('') : ''}</div>`;
+}
+function debtDialog(id) {
+  const old = id ? db.recs[id] : null, d = old ? old.data : { name: '', amt: '', d: today(), due: '', note: '', a: '', old: false };
+  const got = old ? debtList().find(x => x.r.id === id).got : 0;
+  openDlg(`<form id="df"><h2>${old ? 'แก้ไขลูกหนี้' : 'เพิ่มลูกหนี้'}</h2>
+    <label class="f"><span>ชื่อลูกหนี้</span><input name="name" required maxlength="80" value="${esc(d.name)}" placeholder="เช่น คุณสมชาย"></label>
+    <label class="f"><span>จำนวนเงินที่ให้ยืม (บาท)</span><input name="amt" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(d.amt)}"></label>
+    <div class="grid2"><label class="f"><span>วันที่ให้ยืม</span><input name="d" type="date" required value="${esc(d.d)}"></label>
+    <label class="f"><span>กำหนดคืน (ไม่บังคับ)</span><input name="due" type="date" value="${esc(d.due || '')}"></label></div>
+    ${old ? '' : `<label class="chk"><input type="checkbox" name="old"> เป็นหนี้ที่ค้างอยู่ก่อนแล้ว (ไม่ต้องตัดเงินออกจากบัญชี)</label>
+    <label class="f" id="fromWrap"><span>ให้ยืมจากบัญชีไหน</span><select name="a">${acctOptions(pickAcct('bank'), ['bank', 'cash'])}</select></label>`}
+    <label class="f"><span>บันทึกช่วยจำ (ไม่บังคับ)</span><input name="note" maxlength="200" value="${esc(d.note || '')}"></label>
+    <div class="row end">${old ? '<button type="button" class="btn danger" id="dbDel" style="margin-right:auto">ลบ</button>' : ''}<button type="button" class="btn" data-close>ยกเลิก</button><button class="btn pri">บันทึก</button></div></form>`);
+  const f = $('#df'), linked = () => txs().filter(t => t.data.debt === id);
+  if (!old) f.elements.old.onchange = () => { $('#fromWrap').hidden = f.elements.old.checked; };
+  if ($('#dbDel')) $('#dbDel').onclick = () => { linked().forEach(t => removeRec(t.id)); removeRec(id); dlg.close(); render(); toast('ลบลูกหนี้และรายการที่เกี่ยวข้องแล้ว'); };
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const name = f.elements.name.value.trim(), amt = r2(num(f.elements.amt.value)), date = f.elements.d.value, due = f.elements.due.value, note = f.elements.note.value.trim();
+    if (!name) return toast('ใส่ชื่อลูกหนี้'); if (!(amt > 0)) return toast('ใส่จำนวนเงินมากกว่า 0');
+    if (amt < got) return toast('จำนวนเงินต้องไม่น้อยกว่ายอดที่รับคืนไปแล้ว (' + fmt(got) + ')');
+    const did = id || uid('d_'), loan = loanAcct();
+    if (old) {
+      put('debt', did, Object.assign({}, d, { name, amt, d: date, due, note }));
+      const out = linked().find(t => !t.data.dr);
+      if (out) put('tx', out.id, Object.assign({}, out.data, { amt, d: date, note: (out.data.t === 'adj' ? 'ลูกหนี้ยกมา: ' : 'ให้ยืม: ') + name }));
+    } else {
+      const isOld = f.elements.old.checked, a = isOld ? '' : f.elements.a.value;
+      if (!isOld && !a) return toast('เลือกบัญชีที่ให้ยืม');
+      put('debt', did, { name, amt, d: date, due, note, a, old: isOld });
+      if (isOld) put('tx', uid('t_'), { d: date, t: 'adj', amt, a: loan, note: 'ลูกหนี้ยกมา: ' + name, debt: did });
+      else put('tx', uid('t_'), { d: date, t: 'xfer', amt, a, b: loan, note: 'ให้ยืม: ' + name, debt: did });
+    }
+    dlg.close(); render(); toast('บันทึกแล้ว');
+  };
+  if (!old) f.elements.name.focus();
+}
+function debtPay(id) {
+  const x = debtList().find(v => v.r.id === id); if (!x) return;
+  openDlg(`<form id="dpf"><h2>รับชำระจากลูกหนี้</h2>
+    <p class="note" style="margin-bottom:10px">${esc(x.r.data.name)} · ค้างรับ ${fmt(x.left)} บาท (รับบางส่วนได้)</p>
+    <label class="f"><span>จำนวนเงินที่ได้รับ (บาท)</span><input name="amt" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(x.left)}"></label>
+    <label class="f"><span>เงินเข้าบัญชีไหน</span><select name="b">${acctOptions(pickAcct('bank'), ['bank', 'cash'])}</select></label>
+    <label class="f"><span>วันที่ได้รับ</span><input name="d" type="date" required value="${today()}"></label>
+    <div class="row end"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn recv">💰 บันทึกรับชำระ</button></div></form>`);
+  const f = $('#dpf'); f.elements.amt.select();
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const amt = r2(num(f.elements.amt.value));
+    if (!(amt > 0)) return toast('ใส่จำนวนเงินมากกว่า 0'); if (amt > x.left) return toast('มากกว่ายอดค้างรับ (' + fmt(x.left) + ')');
+    put('tx', uid('t_'), { d: f.elements.d.value, t: 'xfer', amt, a: loanAcct(), b: f.elements.b.value, note: 'รับชำระ: ' + x.r.data.name, debt: id, dr: 1 });
+    dlg.close(); render(); toast(amt >= x.left ? 'รับคืนครบแล้ว' : 'บันทึกแล้ว เหลือค้างรับ ' + fmt(x.left - amt));
+  };
+}
+const RENDER = { home: renderHome, tx: renderTx, rec: renderRec, debt: renderDebt, acct: renderAcct, set: renderSet };
 function render() { RENDER[state.tab](); setChip(); }
 function go(tab) {
   state.tab = tab;
@@ -784,7 +868,7 @@ function txDialog(id, preset) {
       const data = { d: d.d, t: d.t, amt, a: d.a, note: (d.note || '').trim() };
       if (d.t === 'xfer') data.b = d.b;
       if (d.t === 'exp' || d.t === 'inc') data.cat = d.cat || 'อื่นๆ';
-      for (const k of ['rec', 'rm', 'claim', 'cr']) if (d[k]) data[k] = d[k];       /* links to a recurring item / company claim */
+      for (const k of ['rec', 'rm', 'claim', 'cr', 'debt', 'dr']) if (d[k]) data[k] = d[k];       /* links to a recurring item / company claim */
       put('tx', id || uid('t_'), data);
       if (!isAdj) { localStorage.setItem(LAST, d.a); const ty = db.recs[d.a] && db.recs[d.a].data.type; if (ty) localStorage.setItem(LAST + '.' + ty, d.a); }
       dlg.close(); render(); toast('บันทึกแล้ว');
@@ -798,7 +882,7 @@ function acctDialog(id, type) {
   const old = id ? db.recs[id] : null, d = old ? old.data : { name: '', type: type || 'bank', open: 0, limit: '' };
   const isCredit = () => $('#af').elements.type.value === 'credit';
   openDlg(`<form id="af"><h2>${old ? 'แก้ไขบัญชี' : 'เพิ่มบัญชี'}</h2>
-    <label class="f"><span>ประเภท</span><select name="type">${Object.keys(TYPES).filter(t => t !== 'recv').map(t => `<option value="${t}" ${d.type === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select></label>
+    <label class="f"><span>ประเภท</span><select name="type">${Object.keys(TYPES).filter(t => t !== 'recv' && t !== 'loan').map(t => `<option value="${t}" ${d.type === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select></label>
     <label class="f"><span>ชื่อ (เช่น กสิกร ออมทรัพย์, KTC, พอร์ตหุ้น)</span><input name="name" required maxlength="60" value="${esc(d.name)}"></label>
     <label class="f"><span id="openLbl"></span><input name="open" type="number" inputmode="decimal" step="0.01" value="${esc(d.type === 'credit' ? -num(d.open) : num(d.open))}"></label>
     <label class="chk" id="mainWrap"><input type="checkbox" name="main" ${d.main ? 'checked' : ''}> บัญชีเงินเดือน / บัญชีหลัก (แสดงเป็นอันดับแรกตอนจดรายจ่าย)</label>
@@ -899,7 +983,7 @@ async function rpc(fn, args) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-const ERR = { bad_pass: 'รหัสส่วนตัวไม่ถูกต้อง', locked: 'ใส่รหัสผิดหลายครั้ง กรุณารอ 10 นาที', no_setup: 'ยังไม่ได้ตั้งรหัสส่วนตัว', short: 'รหัสต้องยาวอย่างน้อย 6 ตัว', already_setup: 'มีการตั้งรหัสไว้แล้ว ให้ใส่รหัสเดิม', no_config: 'ยังไม่ได้ใส่ token หรือยังไม่ได้เชื่อมแชตไลน์' };
+const ERR = { bad_code: 'รหัสจับคู่ไม่ถูกต้องหรือหมดอายุ ขอรหัสใหม่จากเครื่องหลัก', device_key: 'เครื่องนี้เชื่อมด้วยรหัสจับคู่ ต้องเปลี่ยนรหัสจากเครื่องหลัก', bad_pass: 'รหัสไม่ถูกต้อง', locked: 'ใส่รหัสผิดหลายครั้ง กรุณารอ 10 นาที', no_setup: 'ยังไม่ได้ตั้งรหัสส่วนตัว', short: 'รหัสต้องยาวอย่างน้อย 6 ตัว', already_setup: 'มีการตั้งรหัสไว้แล้ว ให้ใส่รหัสเดิม', no_config: 'ยังไม่ได้ใส่ token หรือยังไม่ได้เชื่อมแชตไลน์' };
 const errText = e => ERR[e] || ('ไม่สำเร็จ: ' + e);
 let syncing = false, syncT, again = false;
 function scheduleSync() { if (!cloud.pass) return; clearTimeout(syncT); syncT = setTimeout(sync, 800); }
@@ -943,6 +1027,15 @@ async function connect(pass, isNew) {
   } catch (e) { toast('เชื่อมต่อคลาวด์ไม่ได้ ตรวจสอบอินเทอร์เน็ต'); }
   render();
 }
+async function joinWith(v) {
+  const code = String(v).replace(/[\s-]/g, '');
+  if (/^\d{6}$/.test(code)) {
+    const r = await rpc('mn_pair_claim', { p_code: code });
+    if (!r.ok) { toast(errText(r.error)); return render(); }
+    return connect(r.key, false);
+  }
+  return connect(String(v).trim(), false);
+}
 async function loadLine() {
   if (!cloud.pass) return;
   try { const r = await rpc('mn_line_get', { p_pass: cloud.pass }); if (r.ok) state.line = r; else toast(errText(r.error)); } catch (e) { /* offline */ }
@@ -957,6 +1050,7 @@ async function saveLine(quiet) {
 
 /* ---------- events ---------- */
 document.querySelector('nav.tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) go(b.dataset.tab); });
+$('#gear').onclick = () => go('set');
 $('#fabPay').onclick = () => txDialog(null, { t: 'exp' });
 $('#fabRecv').onclick = () => txDialog(null, { t: 'inc' });
 $('#chip').onclick = () => { if (cloud.pass) sync().then(ok => toast(ok ? 'ซิงก์แล้ว' : 'ยังซิงก์ไม่ได้ จะลองใหม่อัตโนมัติ')); else go('set'); };
@@ -970,6 +1064,9 @@ document.querySelector('main').addEventListener('click', async ev => {
   if (ds.editrec) return recDialog(ds.editrec);
   if (ds.addrec) return recDialog(null, ds.addrec);
   if (ds.recm) { state.recMonth = mKey(mIdx(state.recMonth) + (+ds.recm)); return render(); }
+  if (ds.debtpay) return debtPay(ds.debtpay);
+  if (ds.editdebt) return debtDialog(ds.editdebt);
+  if (t.id === 'addDebt') return debtDialog();
   if (ds.claimgot) return claimGot(ds.claimgot);
   if (ds.editclaim) return claimDialog(ds.editclaim);
   if (t.id === 'addClaim') return claimDialog();
@@ -986,8 +1083,9 @@ document.querySelector('main').addEventListener('click', async ev => {
       case 'txAll': state.txMonth = state.txMonth ? '' : ym(today()); return render();
       case 'chkCloud': return checkCloud();
       case 'cloudSetup': { const a = $('#p1').value, b = $('#p2').value; if (a.length < 6) return toast(ERR.short); if (a !== b) return toast('รหัสทั้งสองช่องไม่ตรงกัน'); t.disabled = true; return connect(a, true); }
-      case 'homeJoin': { const a = $('#homeKey').value.trim(); if (!a) return toast('ใส่รหัสเชื่อมต่อ'); t.disabled = true; return connect(a, false); }
-      case 'cloudJoin': { const a = $('#p1').value; if (!a) return toast('ใส่รหัสส่วนตัว'); t.disabled = true; return connect(a, false); }
+      case 'homeJoin': { const a = $('#homeKey').value.trim(); if (!a) return toast('ใส่รหัสจับคู่ 6 หลัก'); t.disabled = true; return joinWith(a); }
+      case 'cloudJoin': { const a = $('#p1').value; if (!a) return toast('ใส่รหัสจับคู่ 6 หลัก หรือรหัสเชื่อมต่อ'); t.disabled = true; return joinWith(a); }
+      case 'pairStart': { t.disabled = true; const r = await rpc('mn_pair_start', { p_pass: cloud.pass }); if (!r.ok) { t.disabled = false; return toast(errText(r.error)); } state.pair = r.code.slice(0, 3) + ' ' + r.code.slice(3); return render(); }
       case 'keyShow': { const k = $('#keyBox'); k.type = k.type === 'password' ? 'text' : 'password'; return; }
       case 'keyCopy': await navigator.clipboard.writeText(cloud.pass).then(() => toast('คัดลอกรหัสแล้ว'), () => toast('คัดลอกไม่ได้ ให้กดแสดงรหัสแล้วจดเอง')); return;
       case 'passChange': { const n = $('#newPass').value; if (n.length < 6) return toast(ERR.short); t.disabled = true; const r = await rpc('mn_change_pass', { p_pass: cloud.pass, p_new: n }); if (!r.ok) { t.disabled = false; return toast(errText(r.error)); } cloud.pass = n; persist(); render(); return toast('เปลี่ยนรหัสแล้ว เครื่องอื่นต้องใส่รหัสใหม่'); }
@@ -1015,7 +1113,7 @@ document.querySelector('main').addEventListener('change', ev => {
     t.files[0].text().then(txt => {
       const j = JSON.parse(txt); if (!j || j.app !== 'moneyBook' || typeof j.recs !== 'object') throw new Error('bad');
       let n = 0;
-      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
+      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
       persist(); scheduleSync(); render(); toast('นำเข้า ' + n + ' รายการ');
     }).catch(() => toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของโปรแกรม'));
   }
