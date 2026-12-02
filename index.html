@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>บันทึกการเงิน</title>
+<title>โปรแกรมของฉัน</title>
 <style>
   :root {
     color-scheme: light;
@@ -132,6 +132,24 @@
   nav.tabs button { white-space: nowrap; min-width: 0; }
   @media (max-width: 480px) { nav.tabs button { font-size: 11px; padding-left: 0; padding-right: 0; } nav.tabs button.fab { font-size: 12px; } }
   .btn.done { border-color: var(--good); }
+  #navMemo .wrap { grid-template-columns: 1fr 1.15fr 1fr; }
+  .fab.addnew .plus { background: var(--accent); }
+  .modecard { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 16px; margin-bottom: 12px; cursor: pointer; }
+  .modecard:hover { background: var(--wash); }
+  .modecard .big { flex: none; width: 64px; height: 64px; border-radius: 18px; background: var(--wash); display: grid; place-items: center; font-size: 34px; }
+  .modecard .mid { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .modecard b { font-size: 20px; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+  .chipb { flex: none; border: 1px solid var(--axis); background: var(--card); border-radius: 999px; padding: 7px 14px; cursor: pointer; white-space: nowrap; min-height: 38px; }
+  .chipb.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .memo { display: flex; align-items: flex-start; gap: 6px; padding: 8px 0; border-top: 1px solid var(--grid); }
+  .memo .tick { flex: none; border: 0; background: none; font-size: 26px; line-height: 1; padding: 4px 6px; cursor: pointer; color: var(--accent); }
+  .memo .body { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 4px 0; cursor: pointer; }
+  .memo span.body { cursor: default; }
+  .memo .t1 { font-weight: 600; overflow-wrap: anywhere; }
+  .memo .t2 { font-size: 13px; color: var(--ink2); }
+  .memo .t3 { font-size: 13px; color: var(--ink2); margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .memo.isdone .t1 { text-decoration: line-through; color: var(--ink2); font-weight: 400; }
   .btn.pay { background: var(--pay); border-color: var(--pay); color: #fff; font-weight: 600; }
   .btn.recv { background: var(--recv); border-color: var(--recv); color: #fff; font-weight: 600; }
   .climit { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0; }
@@ -154,16 +172,19 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><h1>บันทึกการเงิน</h1><div class="row" style="flex-wrap:nowrap;gap:6px"><button class="chip" id="chip" type="button"></button><button class="chip" id="gear" type="button" aria-label="ตั้งค่า">⚙️ ตั้งค่า</button></div></div></header>
+<header class="top"><div class="wrap"><h1 id="ttl">บันทึกการเงิน</h1><div class="row" style="flex-wrap:nowrap;gap:6px"><button class="chip" id="chip" type="button"></button><button class="chip" id="gear" type="button" aria-label="ตั้งค่า">⚙️</button><button class="chip" id="modeBtn" type="button" aria-label="เลือกโหมด">🏠 โหมด</button></div></div></header>
 <main class="wrap">
-  <section class="tab on" id="tab-home"></section>
+  <section class="tab on" id="tab-mode"></section>
+  <section class="tab" id="tab-memo"></section>
+  <section class="tab" id="tab-goal"></section>
+  <section class="tab" id="tab-home"></section>
   <section class="tab" id="tab-tx"></section>
   <section class="tab" id="tab-rec"></section>
   <section class="tab" id="tab-debt"></section>
   <section class="tab" id="tab-acct"></section>
   <section class="tab" id="tab-set"></section>
 </main>
-<nav class="tabs"><div class="wrap">
+<nav class="tabs" id="navMoney" hidden><div class="wrap">
   <button type="button" data-tab="home" class="on"><span class="e">📊</span>ภาพรวม</button>
   <button type="button" data-tab="tx"><span class="e">🧾</span>รายการ</button>
   <button type="button" class="fab pay" id="fabPay" aria-label="จดรายจ่าย"><span class="plus">−</span><span>จ่าย</span></button>
@@ -171,6 +192,11 @@
   <button type="button" data-tab="rec"><span class="e">📅</span>ประจำ</button>
   <button type="button" data-tab="debt"><span class="e">🤝</span>ลูกหนี้</button>
   <button type="button" data-tab="acct"><span class="e">🏦</span>บัญชี</button>
+</div></nav>
+<nav class="tabs" id="navMemo" hidden><div class="wrap">
+  <button type="button" data-tab="memo"><span class="e">📝</span>เตือนความจำ</button>
+  <button type="button" class="fab addnew" id="fabMemo" aria-label="เพิ่มเรื่องใหม่"><span class="plus">+</span><span>เพิ่ม</span></button>
+  <button type="button" data-tab="goal"><span class="e">🎯</span>เป้าหมาย</button>
 </div></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" hidden></div>
@@ -797,12 +823,224 @@ function debtPay(id) {
     dlg.close(); render(); toast(amt >= x.left ? 'รับคืนครบแล้ว' : 'บันทึกแล้ว เหลือค้างรับ ' + fmt(x.left - amt));
   };
 }
-const RENDER = { home: renderHome, tx: renderTx, rec: renderRec, debt: renderDebt, acct: renderAcct, set: renderSet };
+/* ====================== reminder mode: topics, notes with alarms, goal checklists ====================== */
+const DEF_TOPICS = [['tp_task', 'สั่งงาน', '📌'], ['tp_omega', 'ประชุม Omega', '🏢'], ['tp_bni', 'ประชุม BNI ขุนพล', '🤝'], ['tp_family', 'ครอบครัว', '👨‍👩‍👧'], ['tp_other', 'อื่นๆ', '🗂️']];
+const REPS = { '': 'ไม่วนซ้ำ', d: 'ทุกวัน', w: 'ทุกสัปดาห์', m: 'ทุกเดือน', y: 'ทุกปี' };
+const FIRED = LS + '.fired';
+function ensureTopics() {
+  if (Object.values(db.recs).some(r => r.kind === 'topic')) return;            /* includes deleted ones: never re-create */
+  DEF_TOPICS.forEach((t, i) => { db.recs[t[0]] = { id: t[0], kind: 'topic', data: { name: t[1], icon: t[2], order: i }, m: 1, del: false }; if (!cloud.dirty.includes(t[0])) cloud.dirty.push(t[0]); });
+  persist();
+}
+function topics() { return all('topic').sort((a, b) => (num(a.data.order) - num(b.data.order)) || String(a.data.name).localeCompare(String(b.data.name), 'th')); }
+function topicName(id) { const t = db.recs[id]; return t && !t.del ? (t.data.icon ? t.data.icon + ' ' : '') + t.data.name : 'ไม่มีหัวข้อ'; }
+function fmtAt(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function atThai(at) { return dThai(at.slice(0, 10)) + ' ' + at.slice(11, 16) + ' น.'; }
+function nextAt(at, rep) {
+  const d = new Date(at), now = new Date(); let guard = 0;
+  do {
+    if (rep === 'd') d.setDate(d.getDate() + 1); else if (rep === 'w') d.setDate(d.getDate() + 7);
+    else if (rep === 'm') d.setMonth(d.getMonth() + 1); else d.setFullYear(d.getFullYear() + 1);
+  } while (d <= now && ++guard < 5000);
+  return fmtAt(d);
+}
+function memoList() {
+  return all('note').filter(n => !state.memoTopic || n.data.topic === state.memoTopic)
+    .sort((a, b) => ((a.data.done ? 1 : 0) - (b.data.done ? 1 : 0)) || String(a.data.at || '9999').localeCompare(String(b.data.at || '9999')) || b.m - a.m);
+}
+function completeNote(id) {
+  const n = db.recs[id]; if (!n) return;
+  if (n.data.done) { put('note', id, Object.assign({}, n.data, { done: false })); return toast('ย้ายกลับไปรายการที่ยังไม่เสร็จ'); }
+  if (n.data.rep && n.data.at) { const nx = nextAt(n.data.at, n.data.rep); put('note', id, Object.assign({}, n.data, { at: nx })); return toast('เสร็จรอบนี้แล้ว เตือนครั้งถัดไป ' + atThai(nx)); }
+  put('note', id, Object.assign({}, n.data, { done: true, doneAt: fmtAt(new Date()) })); toast('เสร็จแล้ว ✓');
+}
+
+/* ----- sounds (generated in the browser, no files) ----- */
+let actx;
+function tone(freq, t0, dur, type, vol) {
+  const o = actx.createOscillator(), g = actx.createGain(), s = actx.currentTime + t0;
+  o.type = type || 'sine'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol || 0.25, s); g.gain.exponentialRampToValueAtTime(0.001, s + dur);
+  o.connect(g); g.connect(actx.destination); o.start(s); o.stop(s + dur + 0.05);
+}
+const SOUNDS = {
+  bell: ['ระฆัง', () => [0, 0.9, 1.8].forEach(t => { tone(660, t, 1.2); tone(990, t, 1.0, 'sine', 0.12); })],
+  beep: ['บี๊บ 3 ครั้ง', () => [0, 0.35, 0.7].forEach(t => tone(880, t, 0.2, 'square', 0.15))],
+  chime: ['ไล่เสียงขึ้น', () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.25, 0.5))],
+  alarm: ['นาฬิกาปลุก', () => { for (let i = 0; i < 10; i++) tone(i % 2 ? 1000 : 800, i * 0.25, 0.22, 'square', 0.15); }],
+  soft: ['เสียงนุ่ม', () => { tone(440, 0, 1.5, 'sine', 0.2); tone(554, 0.4, 1.5, 'sine', 0.15); }]
+};
+function playSound(k) {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); (SOUNDS[k] || SOUNDS.bell)[1](); } catch (e) { /* no audio */ }
+}
+
+/* ----- in-app alarm: while the program is open, ring and show the note when its time arrives (LINE covers the rest) ----- */
+function checkAlarms() {
+  if (dlg.open) return;
+  const now = fmtAt(new Date()), floor = fmtAt(new Date(Date.now() - 12 * 3600e3));
+  let fired = {}; try { fired = JSON.parse(localStorage.getItem(FIRED)) || {}; } catch (e) { fired = {}; }
+  const n = all('note').filter(x => !x.data.done && x.data.at && x.data.at <= now && x.data.at >= floor && !fired[x.id + '|' + x.data.at]).sort((a, b) => a.data.at.localeCompare(b.data.at))[0];
+  if (!n) return;
+  fired[n.id + '|' + n.data.at] = 1;
+  const keys = Object.keys(fired); if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(k => delete fired[k]);
+  try { localStorage.setItem(FIRED, JSON.stringify(fired)); } catch (e) { /* ignore */ }
+  playSound(n.data.sound || 'bell');
+  openDlg(`<form id="alf"><h2>⏰ ถึงเวลาแล้ว</h2>
+    <p style="font-size:18px;font-weight:600;margin-bottom:6px">${esc(n.data.title || '(ไม่มีชื่อเรื่อง)')}</p>
+    <p class="note" style="margin-bottom:10px">${esc(topicName(n.data.topic))} · ${atThai(n.data.at)}${n.data.rep ? ' · วนซ้ำ' + REPS[n.data.rep] : ''}</p>
+    ${n.data.body ? `<pre class="preview" style="margin:0 0 10px">${esc(n.data.body)}</pre>` : ''}
+    <div class="row end"><button type="button" class="btn" data-close>ปิด</button><button type="button" class="btn" id="alSnooze">เลื่อน 10 นาที</button><button type="button" class="btn recv" id="alDone">✓ เสร็จแล้ว</button></div></form>`);
+  $('#alDone').onclick = () => { completeNote(n.id); dlg.close(); render(); };
+  $('#alSnooze').onclick = () => { put('note', n.id, Object.assign({}, db.recs[n.id].data, { at: fmtAt(new Date(Date.now() + 600e3)) })); dlg.close(); render(); toast('จะเตือนอีกครั้งใน 10 นาที'); };
+}
+
+/* ----- first screen: choose a mode ----- */
+function renderMode() {
+  const c = calc(), N = all('note').filter(n => !n.data.done), td = today();
+  const dueToday = N.filter(n => n.data.at && n.data.at.slice(0, 10) === td).length, late = N.filter(n => n.data.at && n.data.at < fmtAt(new Date()) && !n.data.rep).length;
+  const G = all('goal'), gDone = G.filter(g => (g.data.items || []).length && (g.data.items || []).every(i => i.done)).length;
+  $('#tab-mode').innerHTML = `
+    ${(!cloud.pass && state.setup) ? `<div class="card"><h2>เครื่องนี้ยังไม่ได้เชื่อมข้อมูล</h2><p class="sub" style="margin:4px 0 10px">ใส่รหัสจับคู่ 6 หลักจากเครื่องที่ใช้อยู่ เพื่อให้ข้อมูลตรงกันทุกเครื่อง</p><button class="btn pri" data-go="set">ใส่รหัสจับคู่</button></div>` : ''}
+    <div class="card"><h2>เลือกโหมดการใช้งาน</h2><p class="sub" style="margin-top:4px">สลับโหมดได้ตลอดด้วยปุ่ม 🏠 มุมขวาบน</p></div>
+    <button type="button" class="modecard" data-mode="memo"><span class="big">⏰</span><span class="mid"><b>เตือนความจำ</b><span class="note">สั่งงาน · จดประชุม Omega / BNI ขุนพล · ครอบครัว · เป้าหมาย</span>
+      <span class="note">งานค้าง ${N.length} เรื่อง · เตือนวันนี้ ${dueToday}${late ? ' · <span class="neg">เลยเวลา ' + late + '</span>' : ''} · เป้าหมาย ${gDone}/${G.length}</span></span></button>
+    <button type="button" class="modecard" data-mode="money"><span class="big">💰</span><span class="mid"><b>บัญชีส่วนตัว</b><span class="note">รายรับ–รายจ่าย · บัญชีธนาคาร · บัตรเครดิต · ลูกหนี้ · การลงทุน</span>
+      <span class="note">เงินในบัญชีธนาคาร ${fmt(c.bank)} บาท</span></span></button>`;
+}
+function setMode(m) {
+  state.mode = m; try { localStorage.setItem(LS + '.mode', m); } catch (e) { /* ignore */ }
+  go(m === 'money' ? 'home' : m === 'memo' ? 'memo' : 'mode');
+}
+
+/* ----- notes / reminders ----- */
+function renderMemo() {
+  const el = $('#tab-memo'), T = topics(), L = memoList(), open = L.filter(n => !n.data.done), done = L.filter(n => n.data.done).slice(0, 20), now = fmtAt(new Date());
+  const cnt = id => all('note').filter(n => !n.data.done && (!id || n.data.topic === id)).length;
+  const row = n => {
+    const d = n.data, late = !d.done && d.at && d.at < now;
+    return `<div class="memo ${d.done ? 'isdone' : ''}"><button type="button" class="tick" data-notedone="${esc(n.id)}" aria-label="${d.done ? 'ยกเลิกเสร็จ' : 'ทำเสร็จแล้ว'}">${d.done ? '☑' : '☐'}</button>
+      <button type="button" class="body" data-note="${esc(n.id)}"><div class="t1">${esc(d.title || '(ไม่มีชื่อเรื่อง)')}</div>
+      <div class="t2">${state.memoTopic ? '' : esc(topicName(d.topic)) + ' · '}${d.at ? '<span class="' + (late ? 'neg' : '') + '">⏰ ' + atThai(d.at) + (late ? ' (เลยเวลา)' : '') + '</span>' + (d.rep ? ' · 🔁 ' + REPS[d.rep] : '') : 'ไม่ได้ตั้งเตือน'}</div>
+      ${d.body ? `<div class="t3">${esc(d.body.length > 140 ? d.body.slice(0, 140) + '…' : d.body)}</div>` : ''}</button></div>`;
+  };
+  el.innerHTML = `
+    <div class="card"><div class="head"><div><h2>เตือนความจำ</h2><div class="sub">เลือกหัวข้อ แล้วกด “+ เพิ่ม” ด้านล่างเพื่อจดเรื่องใหม่หรือตั้งเตือน</div></div><button class="btn sm" id="manTopic">จัดการหัวข้อ</button></div>
+      <div class="chips"><button type="button" class="chipb ${state.memoTopic ? '' : 'on'}" data-topic="">ทั้งหมด (${cnt('')})</button>${T.map(t => `<button type="button" class="chipb ${state.memoTopic === t.id ? 'on' : ''}" data-topic="${esc(t.id)}">${esc((t.data.icon ? t.data.icon + ' ' : '') + t.data.name)} (${cnt(t.id)})</button>`).join('')}</div></div>
+    <div class="card"><div class="head"><div><h2>${state.memoTopic ? esc(topicName(state.memoTopic)) : 'ทุกหัวข้อ'}</h2><div class="sub">ยังไม่เสร็จ ${open.length} เรื่อง</div></div><button class="btn sm pri" id="addNote">+ เพิ่ม</button></div>
+      ${open.map(row).join('') || '<div class="empty">ยังไม่มีเรื่องที่ต้องทำในหัวข้อนี้</div>'}
+      ${done.length ? '<p class="secttl">เสร็จแล้ว (ล่าสุด)</p>' + done.map(row).join('') : ''}</div>`;
+}
+function noteDialog(id) {
+  const old = id ? db.recs[id] : null, T = topics();
+  const d = old ? Object.assign({}, old.data) : { topic: state.memoTopic || (T[0] ? T[0].id : ''), title: '', body: '', at: '', rep: '', sound: localStorage.getItem(LS + '.sound') || 'bell' };
+  openDlg(`<form id="nf"><h2>${old ? 'แก้ไขเรื่อง' : 'เพิ่มเรื่องใหม่'}</h2>
+    <label class="f"><span>หัวข้อ</span><select name="topic">${T.map(t => `<option value="${esc(t.id)}" ${d.topic === t.id ? 'selected' : ''}>${esc((t.data.icon ? t.data.icon + ' ' : '') + t.data.name)}</option>`).join('')}</select></label>
+    <label class="f"><span>เรื่อง / งานที่สั่ง / หัวข้อประชุม</span><input name="title" required maxlength="150" value="${esc(d.title)}"></label>
+    <label class="f"><span>รายละเอียด / บันทึกการประชุม (ไม่บังคับ)</span><textarea name="body" maxlength="5000" style="min-height:140px">${esc(d.body || '')}</textarea></label>
+    <label class="f"><span>เตือนวันที่และเวลา (เว้นว่าง = ไม่เตือน)</span><input name="at" type="datetime-local" value="${esc(d.at || '')}"></label>
+    <div class="grid2"><label class="f"><span>เตือนแบบวนซ้ำ</span><select name="rep">${Object.keys(REPS).map(k => `<option value="${k}" ${(d.rep || '') === k ? 'selected' : ''}>${REPS[k]}</option>`).join('')}</select></label>
+    <label class="f"><span>เสียงเตือน</span><select name="sound">${Object.keys(SOUNDS).map(k => `<option value="${k}" ${(d.sound || 'bell') === k ? 'selected' : ''}>${SOUNDS[k][0]}</option>`).join('')}</select></label></div>
+    <div class="row" style="margin:-4px 0 10px"><button type="button" class="btn sm" id="sndTry">▶ ลองฟังเสียง</button></div>
+    <p class="note" style="margin-bottom:6px">เมื่อถึงเวลา: บอท LINE จะส่งเตือน และถ้าเปิดโปรแกรมอยู่จะมีเสียงดังพร้อมหน้าต่างเตือน</p>
+    <div class="row end">${old ? '<button type="button" class="btn danger" id="ntDel" style="margin-right:auto">ลบ</button>' : ''}<button type="button" class="btn" data-close>ยกเลิก</button><button class="btn pri">บันทึก</button></div></form>`);
+  const f = $('#nf');
+  $('#sndTry').onclick = () => playSound(f.elements.sound.value);
+  if ($('#ntDel')) $('#ntDel').onclick = () => { removeRec(id); dlg.close(); render(); toast('ลบแล้ว'); };
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const title = f.elements.title.value.trim(), at = f.elements.at.value ? f.elements.at.value.slice(0, 16) : '', rep = f.elements.rep.value;
+    if (!title) return toast('ใส่ชื่อเรื่อง'); if (rep && !at) return toast('ตั้งวันที่และเวลาก่อน จึงจะวนซ้ำได้');
+    const data = Object.assign({}, d, { topic: f.elements.topic.value, title, body: f.elements.body.value.trim(), at, rep, sound: f.elements.sound.value });
+    if (old && old.data.at !== at) data.done = false;
+    try { localStorage.setItem(LS + '.sound', data.sound); } catch (e) { /* ignore */ }
+    put('note', id || uid('n_'), data); dlg.close(); render(); toast(at ? 'บันทึกแล้ว จะเตือน ' + atThai(at) : 'บันทึกแล้ว');
+  };
+  if (!old) f.elements.title.focus();
+}
+function topicDialog() {
+  const T = topics();
+  openDlg(`<form id="tf"><h2>จัดการหัวข้อ</h2><p class="note" style="margin-bottom:10px">แก้ชื่อได้ในช่อง กด ✕ เพื่อลบหัวข้อ (ลบได้เมื่อไม่มีเรื่องอยู่ในหัวข้อนั้น)</p>
+    ${T.map(t => `<div class="row" style="flex-wrap:nowrap;margin-bottom:8px"><input name="tn_${esc(t.id)}" maxlength="40" value="${esc(t.data.name)}"><button type="button" class="btn danger" data-deltopic="${esc(t.id)}" aria-label="ลบหัวข้อ">✕</button></div>`).join('')}
+    <label class="f" style="margin-top:6px"><span>เพิ่มหัวข้อใหม่</span><input name="newtopic" maxlength="40" placeholder="เช่น สุขภาพ, ลูกค้า, ทีมขาย"></label>
+    <div class="row end"><button type="button" class="btn" data-close>ปิด</button><button class="btn pri">บันทึก</button></div></form>`);
+  const f = $('#tf');
+  f.querySelectorAll('[data-deltopic]').forEach(b => b.onclick = () => {
+    const tid = b.dataset.deltopic, n = all('note').filter(x => x.data.topic === tid).length;
+    if (n) return toast('หัวข้อนี้มี ' + n + ' เรื่อง ต้องลบหรือย้ายเรื่องออกก่อน');
+    removeRec(tid); if (state.memoTopic === tid) state.memoTopic = ''; topicDialog(); toast('ลบหัวข้อแล้ว');
+  });
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    for (const t of T) { const inp = f.elements['tn_' + t.id]; if (!inp) continue; const nm = inp.value.trim(); if (nm && nm !== t.data.name) put('topic', t.id, Object.assign({}, t.data, { name: nm })); }
+    const nw = f.elements.newtopic.value.trim();
+    if (nw) put('topic', uid('tp_'), { name: nw, icon: '📁', order: T.length ? Math.max.apply(null, T.map(t => num(t.data.order))) + 1 : 0 });
+    dlg.close(); render(); toast('บันทึกหัวข้อแล้ว');
+  };
+}
+
+/* ----- goal checklists ----- */
+function renderGoal() {
+  const G = all('goal').sort((a, b) => String(a.data.due || '9999').localeCompare(String(b.data.due || '9999')) || a.m - b.m);
+  $('#tab-goal').innerHTML = `
+    <div class="card"><div class="head"><div><h2>เช็คลิสต์เป้าหมาย</h2><div class="sub">ตั้งเป้าหมาย แล้วแตกเป็นข้อย่อยให้ติ๊กทีละข้อ</div></div><button class="btn sm pri" id="addGoal">+ เพิ่มเป้าหมาย</button></div>
+      ${G.length ? '' : '<div class="empty">ยังไม่มีเป้าหมาย กด “+ เพิ่มเป้าหมาย” เพื่อเริ่ม</div>'}</div>
+    ${G.map(g => {
+      const it = g.data.items || [], dn = it.filter(i => i.done).length, pct = it.length ? dn / it.length * 100 : 0;
+      return `<div class="card"><div class="head"><div><h2>${it.length && dn === it.length ? '🏆 ' : '🎯 '}${esc(g.data.name)}</h2><div class="sub">สำเร็จ ${dn}/${it.length} ข้อ${g.data.due ? ' · กำหนด ' + dThai(g.data.due) : ''}</div></div><button class="btn sm" data-goaledit="${esc(g.id)}">แก้ไข</button></div>
+        <div class="meter" style="max-width:none;margin-bottom:8px"><i style="width:${pct.toFixed(1)}%"></i></div>
+        ${it.map(i => `<div class="memo ${i.done ? 'isdone' : ''}"><button type="button" class="tick" data-gitem="${esc(g.id)}|${esc(i.id)}" aria-label="ติ๊ก">${i.done ? '☑' : '☐'}</button><span class="body"><div class="t1">${esc(i.t)}</div></span><button type="button" class="btn sm danger" data-gdel="${esc(g.id)}|${esc(i.id)}" aria-label="ลบข้อนี้">✕</button></div>`).join('')}
+        <div class="row" style="flex-wrap:nowrap;margin-top:10px"><input id="gi_${esc(g.id)}" maxlength="150" placeholder="เพิ่มข้อย่อย เช่น ออมเงินให้ได้ 10,000"><button class="btn" data-goaladd="${esc(g.id)}">+ เพิ่ม</button></div></div>`;
+    }).join('')}`;
+}
+function goalDialog(id) {
+  const old = id ? db.recs[id] : null, d = old ? old.data : { name: '', due: '', items: [] };
+  openDlg(`<form id="gf2"><h2>${old ? 'แก้ไขเป้าหมาย' : 'เพิ่มเป้าหมาย'}</h2>
+    <label class="f"><span>เป้าหมาย</span><input name="name" required maxlength="100" value="${esc(d.name)}" placeholder="เช่น เปิดสาขาที่ 2, ลดน้ำหนัก 5 กก."></label>
+    <label class="f"><span>กำหนดให้สำเร็จภายใน (ไม่บังคับ)</span><input name="due" type="date" value="${esc(d.due || '')}"></label>
+    <div class="row end">${old ? '<button type="button" class="btn danger" id="glDel" style="margin-right:auto">ลบ</button>' : ''}<button type="button" class="btn" data-close>ยกเลิก</button><button class="btn pri">บันทึก</button></div></form>`);
+  const f = $('#gf2');
+  if ($('#glDel')) $('#glDel').onclick = () => { removeRec(id); dlg.close(); render(); toast('ลบเป้าหมายแล้ว'); };
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const name = f.elements.name.value.trim(); if (!name) return toast('ใส่ชื่อเป้าหมาย');
+    put('goal', id || uid('g_'), Object.assign({}, d, { name, due: f.elements.due.value, items: d.items || [] })); dlg.close(); render(); toast('บันทึกแล้ว');
+  };
+  if (!old) f.elements.name.focus();
+}
+function goalItem(key, action) {
+  const p = key.split('|'), g = db.recs[p[0]]; if (!g) return;
+  let items = (g.data.items || []).map(i => Object.assign({}, i));
+  if (action === 'toggle') items.forEach(i => { if (i.id === p[1]) i.done = !i.done; });
+  else if (action === 'del') items = items.filter(i => i.id !== p[1]);
+  else if (action === 'add') { const inp = $('#gi_' + p[0]), t = inp ? inp.value.trim() : ''; if (!t) return toast('พิมพ์ข้อย่อยก่อน'); items.push({ id: uid('i'), t, done: false }); }
+  put('goal', p[0], Object.assign({}, g.data, { items })); render();
+  if (action === 'toggle' && items.length && items.every(i => i.done)) toast('🏆 สำเร็จครบทุกข้อแล้ว');
+}
+/* clicks of the reminder mode; returns true when it handled the click */
+function memoClick(t) {
+  const ds = t.dataset;
+  if ('mode' in ds) { setMode(ds.mode); return true; }
+  if ('topic' in ds) { state.memoTopic = ds.topic; render(); return true; }
+  if (ds.note) { noteDialog(ds.note); return true; }
+  if (ds.notedone) { completeNote(ds.notedone); render(); return true; }
+  if (ds.goaledit) { goalDialog(ds.goaledit); return true; }
+  if (ds.gitem) { goalItem(ds.gitem, 'toggle'); return true; }
+  if (ds.gdel) { goalItem(ds.gdel, 'del'); return true; }
+  if (ds.goaladd) { goalItem(ds.goaladd + '|', 'add'); return true; }
+  if (t.id === 'addNote') { noteDialog(); return true; }
+  if (t.id === 'manTopic') { topicDialog(); return true; }
+  if (t.id === 'addGoal') { goalDialog(); return true; }
+  return false;
+}
+const RENDER = { mode: renderMode, memo: renderMemo, goal: renderGoal, home: renderHome, tx: renderTx, rec: renderRec, debt: renderDebt, acct: renderAcct, set: renderSet };
 function render() { RENDER[state.tab](); setChip(); }
 function go(tab) {
   state.tab = tab;
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + tab));
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const chooser = tab === 'mode', memo = tab === 'memo' || tab === 'goal' || (tab === 'set' && state.mode === 'memo');
+  $('#navMoney').hidden = chooser || memo; $('#navMemo').hidden = chooser || !memo; $('#modeBtn').hidden = chooser;
+  $('#ttl').textContent = chooser ? 'โปรแกรมของฉัน' : memo ? 'เตือนความจำ' : 'บันทึกการเงิน';
   render(); window.scrollTo(0, 0);
   if (tab === 'set') { if (!cloud.pass && state.setup === null) checkCloud(); if (cloud.pass && !state.line) loadLine(); }
 }
@@ -1053,7 +1291,9 @@ async function saveLine(quiet) {
 }
 
 /* ---------- events ---------- */
-document.querySelector('nav.tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) go(b.dataset.tab); });
+document.querySelectorAll('nav.tabs').forEach(n => n.addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) go(b.dataset.tab); }));
+$('#modeBtn').onclick = () => setMode('');
+$('#fabMemo').onclick = () => { if (state.tab === 'goal') goalDialog(); else noteDialog(); };
 $('#gear').onclick = () => go('set');
 $('#fabPay').onclick = () => txDialog(null, { t: 'exp' });
 $('#fabRecv').onclick = () => txDialog(null, { t: 'inc' });
@@ -1061,6 +1301,7 @@ $('#chip').onclick = () => { if (cloud.pass) sync().then(ok => toast(ok ? 'ซ�
 document.querySelector('main').addEventListener('click', async ev => {
   const t = ev.target.closest('button'); if (!t) return;
   const ds = t.dataset;
+  if (memoClick(t)) return;
   if (ds.go) return go(ds.go);
   if (ds.tx) return txDialog(ds.tx);
   if (ds.range) { state.range = +ds.range; return render(); }
@@ -1117,7 +1358,7 @@ document.querySelector('main').addEventListener('change', ev => {
     t.files[0].text().then(txt => {
       const j = JSON.parse(txt); if (!j || j.app !== 'moneyBook' || typeof j.recs !== 'object') throw new Error('bad');
       let n = 0;
-      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
+      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt', 'topic', 'note', 'goal'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
       persist(); scheduleSync(); render(); toast('นำเข้า ' + n + ' รายการ');
     }).catch(() => toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของโปรแกรม'));
   }
@@ -1149,7 +1390,11 @@ async function autoCloud() {
   setChip(); if (!dlg.open) render();
 }
 ensureDefaults();
-go('home');
+ensureTopics();
+state.memoTopic = '';
+try { state.mode = localStorage.getItem(LS + '.mode') || ''; } catch (e) { state.mode = ''; }
+go(state.mode === 'money' ? 'home' : state.mode === 'memo' ? 'memo' : 'mode');
+setInterval(checkAlarms, 20000); setTimeout(checkAlarms, 4000);
 autoCloud();
 </script>
 </body>
