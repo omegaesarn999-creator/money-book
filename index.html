@@ -439,7 +439,7 @@ function renderHome() {
       <div class="tiles" style="margin-bottom:0">
       <div class="tile"><div class="label">ค้างจ่าย ${due.length} รายการ</div><div class="value">${fmt(sumAmt(due, x => x.r.data.amt))}</div></div>
       <div class="tile"><div class="label">รอรับ ${wait.length} รายการ</div><div class="value">${fmt(sumAmt(wait, x => x.r.data.amt))}</div></div>
-      <div class="tile"><div class="label">รอเบิกบริษัท ${cl.length} รายการ</div><div class="value">${fmt(sumAmt(cl, x => x.c.data.amt))}</div></div></div></div>` : '';
+      <div class="tile"><div class="label">รอรับคืนโอเมก้า ${cl.length} รายการ</div><div class="value">${fmt(sumAmt(cl, x => x.c.data.amt))}</div></div></div></div>` : '';
   const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || String(b.data.tm || '').localeCompare(String(a.data.tm || '')) || b.m - a.m).slice(0, 5);
   el.innerHTML = `
     ${joinHtml}
@@ -450,7 +450,7 @@ function renderHome() {
       <div class="tile"><div class="label">📈 การลงทุน</div><div class="value">${fmt(c.inv)}</div></div>
       <div class="tile"><div class="label">💵 เงินสด</div><div class="value ${c.hand < 0 ? 'neg' : ''}">${fmt(c.hand)}</div></div>
       <div class="tile"><div class="label">💳 หนี้บัตรเครดิต</div><div class="value">${fmt(c.debt)}</div></div>
-      <div class="tile"><div class="label">🏢 รอเบิกบริษัท</div><div class="value">${fmt(c.recv)}</div></div>
+      <div class="tile"><div class="label">🏢 รอรับคืนโอเมก้า</div><div class="value">${fmt(sumAmt(cl, x => x.c.data.amt))}</div></div>
     </div>
     <div class="tiles">
       <div class="tile"><div class="label">รายรับเดือนนี้</div><div class="value">${fmt(cur.inc)}</div></div>
@@ -604,14 +604,15 @@ function recInfo(d, month) {
 }
 function recStatus(month) {
   const paid = {};
-  for (const t of txs()) if (t.data.rec && t.data.rm === month) paid[t.data.rec] = t;
+  for (const t of txs()) if (t.data.rec && t.data.rm === month) paid[t.data.rec] = t;     /* old style: a real transaction */
+  for (const k of all('chk')) if (k.data.rec && k.data.rm === month) paid[k.data.rec] = k;  /* new: a tick only, money is not moved */
   return all('rec').filter(r => /^\d{4}-\d{2}$/.test(r.data.start || '')).map(r => ({ r, i: recInfo(r.data, month), tx: paid[r.id] })).filter(x => x.i.active)
     .sort((a, b) => (num(a.r.data.day) || 99) - (num(b.r.data.day) || 99) || String(a.r.data.name).localeCompare(String(b.r.data.name), 'th'));
 }
 function claimList() {
   const got = {};
   for (const t of txs()) if (t.data.claim && t.data.cr) got[t.data.claim] = t;
-  return all('claim').map(c => ({ c, tx: got[c.id] })).sort((a, b) => (!!a.tx - !!b.tx) || String(b.c.data.d).localeCompare(String(a.c.data.d)));
+  return all('claim').map(c => ({ c, tx: got[c.id] || (c.data.got ? { id: '', kind: 'got', data: { d: c.data.got } } : null) })).sort((a, b) => (!!a.tx - !!b.tx) || String(b.c.data.d).localeCompare(String(a.c.data.d)));
 }
 function recvAcct() {
   if (!db.recs.a_recv || db.recs.a_recv.del) put('acct', 'a_recv', { name: 'รอเบิกจากบริษัท', type: 'recv', open: 0, order: 99 });
@@ -631,8 +632,10 @@ function renderRec() {
       ${x.i.N ? `<div class="meter"><i style="width:${((x.i.N - left) / x.i.N * 100).toFixed(1)}%"></i></div>` : ''}</div>
       <div style="text-align:right"><div class="bal">${fmt(a)}</div><div class="note">ต่อเดือน</div></div>
       <div class="row" style="flex-basis:100%">${x.tx
-        ? `<button class="btn sm done" data-tx="${esc(x.tx.id)}">✓ ${inc ? 'ได้รับแล้ว' : 'จ่ายแล้ว'} ${dThai(x.tx.data.d)}</button>`
-        : `<button class="btn sm ${inc ? 'recv' : 'pay'}" data-recpay="${esc(x.r.id)}">${inc ? '💰 รับเงิน · กดเมื่อได้รับแล้ว' : '💸 จ่ายเงิน · กดเมื่อจ่ายแล้ว'}</button>`}
+        ? (x.tx.kind === 'chk'
+          ? `<button class="btn sm done" data-recundo="${esc(x.tx.id)}" title="กดอีกครั้งเพื่อยกเลิก">✓ ${inc ? 'ได้รับแล้ว' : 'จ่ายแล้ว'} ${dThai(x.tx.data.d)} · กดเพื่อยกเลิก</button>`
+          : `<button class="btn sm done" data-tx="${esc(x.tx.id)}">✓ ${inc ? 'ได้รับแล้ว' : 'จ่ายแล้ว'} ${dThai(x.tx.data.d)}</button>`)
+        : `<button class="btn sm ${inc ? 'recv' : 'pay'}" data-recpay="${esc(x.r.id)}">${inc ? '💰 รับยอดแล้ว' : '💸 จ่ายแล้ว'}</button>`}
         <button class="btn sm" data-editrec="${esc(x.r.id)}">แก้ไข</button></div></div>`;
   };
   const sect = (list, title, dir, doneWord, waitWord, empty) => {
@@ -643,20 +646,22 @@ function renderRec() {
   const pend = cl.filter(x => !x.tx), got = cl.filter(x => x.tx).slice(0, 10);
   const crow = x => {
     const d = x.c.data;
-    return `<div class="acct"><div class="mid"><div><b>${esc(d.what)}</b></div><div class="note">จ่ายไปเมื่อ ${dThai(d.d)} · ${esc(acctName(d.a))}${d.note ? ' · ' + esc(d.note) : ''}</div></div>
+    return `<div class="acct"><div class="mid"><div><b>${esc(d.what)}</b></div><div class="note">สำรองจ่ายเมื่อ ${dThai(d.d)}${d.a ? ' · ' + esc(acctName(d.a)) : ''}${d.note ? ' · ' + esc(d.note) : ''}</div></div>
       <div style="text-align:right"><div class="bal">${fmt(d.amt)}</div></div>
       <div class="row" style="flex-basis:100%">${x.tx
-        ? `<button class="btn sm done" data-tx="${esc(x.tx.id)}">✓ ได้รับเงินคืนแล้ว ${dThai(x.tx.data.d)}</button>`
-        : `<button class="btn sm recv" data-claimgot="${esc(x.c.id)}">💰 รับเงินคืน · กดเมื่อได้รับแล้ว</button>`}
+        ? (x.tx.kind === 'got'
+          ? `<button class="btn sm done" data-claimundo="${esc(x.c.id)}" title="กดอีกครั้งเพื่อยกเลิก">✓ ได้รับคืนแล้ว ${dThai(x.tx.data.d)} · กดเพื่อยกเลิก</button>`
+          : `<button class="btn sm done" data-tx="${esc(x.tx.id)}">✓ ได้รับเงินคืนแล้ว ${dThai(x.tx.data.d)}</button>`)
+        : `<button class="btn sm recv" data-claimgot="${esc(x.c.id)}">💰 รับยอดคืนแล้ว</button>`}
         <button class="btn sm" data-editclaim="${esc(x.c.id)}">แก้ไข</button></div></div>`;
   };
   el.innerHTML = `
     <div class="card"><div class="monthnav"><button class="btn" data-recm="-1" aria-label="เดือนก่อนหน้า">‹</button><input type="month" id="recMonth" value="${month}" aria-label="เดือน"><button class="btn" data-recm="1" aria-label="เดือนถัดไป">›</button></div>
-      <p class="note" style="margin-top:8px">รายการประจำของ ${mThai(month)} · กดปุ่มที่รายการเมื่อจ่ายหรือได้รับแล้ว โปรแกรมจะจดเป็นรายการจริงและปรับยอดเงินให้</p></div>
+      <p class="note" style="margin-top:8px">รายการประจำของ ${mThai(month)} · กดปุ่มเพื่อติ๊กว่าจ่าย/รับแล้วเท่านั้น <b>ไม่ไปเปลี่ยนยอดเงินในบัญชีใดๆ</b> (ยอดในบัญชีให้อัปเดตเองตามปกติ) กดผิดกดซ้ำเพื่อยกเลิกได้</p></div>
     ${sect(E, 'ค่าใช้จ่ายประจำ / ผ่อน', 'exp', 'จ่ายแล้ว', 'ค้างจ่าย', 'ยังไม่มีรายการ เช่น ผ่อนรถ ผ่อนสินค้า ค่าเช่า ค่าเน็ต')}
     ${sect(I, 'รายรับประจำ', 'inc', 'ได้รับแล้ว', 'รอรับ', 'ยังไม่มีรายการ เช่น ค่าเช่ารถที่บริษัทเช่า เงินเดือน')}
-    <div class="card"><div class="head"><div><h2>สำรองจ่าย รอเบิกจากบริษัท</h2><div class="sub">รอเบิก ${pend.length} รายการ รวม ${fmt(sumAmt(pend, x => x.c.data.amt))} บาท</div></div><button class="btn sm" id="addClaim">+ เพิ่ม</button></div>
-      ${pend.map(crow).join('') || `<div class="empty">ไม่มีรายการรอเบิก</div>`}
+    <div class="card"><div class="head"><div><h2>ค่าใช้จ่ายที่สำรองจ่ายให้โอเมก้า</h2><div class="sub">รอรับคืน ${pend.length} รายการ รวม ${fmt(sumAmt(pend, x => x.c.data.amt))} บาท</div></div><button class="btn sm" id="addClaim">+ เพิ่ม</button></div>
+      ${pend.map(crow).join('') || `<div class="empty">ไม่มีรายการรอรับคืน</div>`}
       ${got.length ? `<p class="secttl">ได้รับคืนแล้ว (ล่าสุด)</p>` + got.map(crow).join('') : ''}</div>`;
 }
 function recDialog(id, dir) {
@@ -691,10 +696,13 @@ function recDialog(id, dir) {
 }
 function recPay(id) {
   const r = db.recs[id]; if (!r) return;
-  const d = r.data, month = state.recMonth, i = recInfo(d, month);
+  const d = r.data, month = state.recMonth;
   const date = month === ym(today()) ? today() : month + '-' + pad(Math.min(28, num(d.day) || 1));
-  txDialog(null, { t: d.dir === 'inc' ? 'inc' : 'exp', amt: d.amt, cat: d.cat, d: date, note: d.name + (i.N ? ` งวดที่ ${i.n}/${i.N}` : ''), rec: id, rm: month });
+  /* a tick only: no transaction, so no account balance changes */
+  put('chk', 'k_' + id + '_' + month, { rec: id, rm: month, d: date, amt: r2(num(d.amt)) });
+  render(); toast(d.dir === 'inc' ? '✓ ติ๊กว่ารับยอดแล้ว' : '✓ ติ๊กว่าจ่ายแล้ว');
 }
+function recUndo(kid) { removeRec(kid); render(); toast('ยกเลิกการติ๊กแล้ว'); }
 /* small helper: โอน/บัตร/สด buttons that fill a hidden account field without redrawing the dialog */
 function payPicker(f, types, startType) {
   const set = type => { f.elements.a.value = pickAcct(type); f.querySelectorAll('[data-pay-type]').forEach(b => { const on = b.dataset.payType === type; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
@@ -704,44 +712,34 @@ function payPicker(f, types, startType) {
 const payBtns = types => `<div class="paygrid">${PAY.filter(p => types.includes(p.type)).map(p => `<button type="button" data-pay-type="${p.type}"><span class="e">${p.e}</span>${p.label}</button>`).join('')}</div><input type="hidden" name="a">`;
 function claimDialog(id) {
   const old = id ? db.recs[id] : null, d = old ? old.data : { what: '', amt: '', d: today(), a: '', note: '' };
-  const types = ['bank', 'credit', 'cash'], startType = (db.recs[d.a] && !db.recs[d.a].del && db.recs[d.a].data.type) || 'bank';
-  openDlg(`<form id="cf"><h2>${old ? 'แก้ไขรายการสำรองจ่าย' : 'สำรองจ่ายไปก่อน (รอเบิกบริษัท)'}</h2>
+  openDlg(`<form id="cf"><h2>${old ? 'แก้ไขรายการสำรองจ่าย' : 'สำรองจ่ายให้โอเมก้า'}</h2>
+    <p class="note" style="margin-bottom:10px">จดไว้เพื่อจำว่ารอรับคืนเท่านั้น ไม่ไปเปลี่ยนยอดเงินในบัญชี</p>
     <label class="f"><span>เป็นค่าอะไร</span><input name="what" required maxlength="100" value="${esc(d.what)}" placeholder="เช่น ค่าน้ำมันไปพบลูกค้า, ค่าที่พัก"></label>
     <label class="f"><span>จำนวนเงิน (บาท)</span><input name="amt" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(d.amt)}"></label>
-    <div class="f"><span>จ่ายด้วย</span>${payBtns(types)}</div>
     <label class="f"><span>วันที่จ่าย</span><input name="d" type="date" required value="${esc(d.d)}"></label>
     <label class="f"><span>บันทึกช่วยจำ (ไม่บังคับ)</span><input name="note" maxlength="200" value="${esc(d.note || '')}"></label>
     <div class="row end">${old ? '<button type="button" class="btn danger" id="clDel" style="margin-right:auto">ลบ</button>' : ''}<button type="button" class="btn" data-close>ยกเลิก</button><button class="btn pri">บันทึก</button></div></form>`);
-  const f = $('#cf'); payPicker(f, types, startType); if (old && d.a) f.elements.a.value = d.a;
-  const linked = () => txs().filter(t => t.data.claim === id);
+  const f = $('#cf');
+  const linked = () => txs().filter(t => t.data.claim === id);      /* only older entries made before the tick-only change */
   if ($('#clDel')) $('#clDel').onclick = () => { linked().forEach(t => removeRec(t.id)); removeRec(id); dlg.close(); render(); toast('ลบรายการแล้ว'); };
   f.onsubmit = ev => {
     ev.preventDefault();
-    const what = f.elements.what.value.trim(), amt = r2(num(f.elements.amt.value)), a = f.elements.a.value, date = f.elements.d.value, note = f.elements.note.value.trim();
+    const what = f.elements.what.value.trim(), amt = r2(num(f.elements.amt.value)), date = f.elements.d.value, note = f.elements.note.value.trim();
     if (!what) return toast('ใส่ว่าเป็นค่าอะไร'); if (!(amt > 0)) return toast('ใส่จำนวนเงินมากกว่า 0');
-    const cid = id || uid('c_'), recv = recvAcct();
-    put('claim', cid, { what, amt, d: date, a, note });
-    const out = id ? linked().find(t => !t.data.cr) : null, back = id ? linked().find(t => t.data.cr) : null;
-    put('tx', out ? out.id : uid('t_'), { d: date, t: 'xfer', amt, a, b: recv, note: 'สำรองจ่าย: ' + what, claim: cid });
-    if (back) put('tx', back.id, Object.assign({}, back.data, { amt, note: 'เบิกคืน: ' + what }));
+    put('claim', id || uid('c_'), Object.assign({}, d, { what, amt, d: date, note }));
     dlg.close(); render(); toast('บันทึกแล้ว');
   };
   if (!old) f.elements.what.focus();
 }
 function claimGot(id) {
   const c = db.recs[id]; if (!c) return;
-  const types = ['bank', 'cash'];
-  openDlg(`<form id="gf"><h2>ได้รับเงินคืนจากบริษัท</h2>
-    <p class="note" style="margin-bottom:10px">${esc(c.data.what)} · ${fmt(c.data.amt)} บาท</p>
-    <div class="f"><span>ได้รับทาง</span>${payBtns(types)}</div>
-    <label class="f"><span>วันที่ได้รับ</span><input name="d" type="date" required value="${today()}"></label>
-    <div class="row end"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn recv">💰 ได้รับแล้ว</button></div></form>`);
-  const f = $('#gf'); payPicker(f, types, 'bank');
-  f.onsubmit = ev => {
-    ev.preventDefault();
-    put('tx', uid('t_'), { d: f.elements.d.value, t: 'xfer', amt: r2(num(c.data.amt)), a: recvAcct(), b: f.elements.a.value, note: 'เบิกคืน: ' + c.data.what, claim: id, cr: 1 });
-    dlg.close(); render(); toast('บันทึกว่าได้รับเงินคืนแล้ว');
-  };
+  put('claim', id, Object.assign({}, c.data, { got: today() }));     /* tick only, no account changes */
+  render(); toast('✓ ติ๊กว่ารับยอดคืนแล้ว');
+}
+function claimUndo(id) {
+  const c = db.recs[id]; if (!c) return;
+  const d = Object.assign({}, c.data); delete d.got;
+  put('claim', id, d); render(); toast('ยกเลิกการติ๊กแล้ว');
 }
 /* ---------- debtors: people who owe me money ---------- */
 function loanAcct() {
@@ -1366,6 +1364,8 @@ document.querySelector('main').addEventListener('click', async ev => {
   if (ds.tx) return txDialog(ds.tx);
   if (ds.range) { state.range = +ds.range; return render(); }
   if (ds.recpay) return recPay(ds.recpay);
+  if (ds.recundo) return recUndo(ds.recundo);
+  if (ds.claimundo) return claimUndo(ds.claimundo);
   if (ds.editrec) return recDialog(ds.editrec);
   if (ds.addrec) return recDialog(null, ds.addrec);
   if (ds.recm) { state.recMonth = mKey(mIdx(state.recMonth) + (+ds.recm)); return render(); }
@@ -1418,7 +1418,7 @@ document.querySelector('main').addEventListener('change', ev => {
     t.files[0].text().then(txt => {
       const j = JSON.parse(txt); if (!j || j.app !== 'moneyBook' || typeof j.recs !== 'object') throw new Error('bad');
       let n = 0;
-      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt', 'topic', 'note', 'goal', 'cut'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
+      for (const r of Object.values(j.recs)) { if (!r || !r.id || !['acct', 'tx', 'conf', 'rec', 'claim', 'debt', 'topic', 'note', 'goal', 'cut', 'chk'].includes(r.kind)) continue; const l = db.recs[r.id]; if (!l || r.m > l.m) { db.recs[r.id] = { id: r.id, kind: r.kind, data: r.data || {}, m: +r.m || Date.now(), del: !!r.del }; if (!cloud.dirty.includes(r.id)) cloud.dirty.push(r.id); n++; } }
       persist(); scheduleSync(); render(); toast('นำเข้า ' + n + ' รายการ');
     }).catch(() => toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของโปรแกรม'));
   }
