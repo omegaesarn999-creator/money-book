@@ -133,6 +133,8 @@
   @media (max-width: 480px) { nav.tabs button { font-size: 11px; padding-left: 0; padding-right: 0; } nav.tabs button.fab { font-size: 12px; } }
   .btn.done { border-color: var(--good); }
   #navMemo .wrap { grid-template-columns: 1fr 1.15fr 1fr 1fr; }
+  .memo .when { font-size: 19px; font-weight: 700; color: var(--accent); line-height: 1.35; }
+  .memo .when.neg { color: var(--bad, #c0392b); }
   .plan-day { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; padding: 6px 10px; border-radius: 8px; background: var(--wash); font-weight: 600; }
   .plan-day.now { background: var(--accent); color: var(--accent-ink); }
   .plan-time { flex: none; align-self: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -925,17 +927,20 @@ function renderMemo() {
   const el = $('#tab-memo'), T = topics(), L = memoList(), open = L.filter(n => !n.data.done), done = L.filter(n => n.data.done).slice(0, 20);
   const cnt = id => all('note').filter(n => !n.data.done && (!id || n.data.topic === id)).length;
   const row = n => {
-    const d = n.data, late = noteLate(d);
+    const d = n.data, late = noteLate(d), when = noteWhen(n).slice(0, 10);
+    const sub = [state.memoTopic ? '' : topicName(d.topic), d.rep ? '🔁 ' + REPS[d.rep] : ''].filter(Boolean).join(' · ');
     return `<div class="memo ${d.done ? 'isdone' : ''}"><button type="button" class="tick" data-notedone="${esc(n.id)}" aria-label="${d.done ? 'ยกเลิกเสร็จ' : 'ทำเสร็จแล้ว'}">${d.done ? '☑' : '☐'}</button>
-      <button type="button" class="body" data-note="${esc(n.id)}"><div class="t1">${esc(d.title || '(ไม่มีชื่อเรื่อง)')}</div>
-      <div class="t2">${state.memoTopic ? '' : esc(topicName(d.topic)) + ' · '}${d.at ? '<span class="' + (late ? 'neg' : '') + '">⏰ ' + atThai(d.at) + (late ? ' (เลยเวลา)' : '') + '</span>' + (d.rep ? ' · 🔁 ' + REPS[d.rep] : '') : d.day ? '<span class="' + (late ? 'neg' : '') + '">📅 ' + dThai(d.day) + (late ? ' (เลยวัน)' : '') + '</span>' : 'ไม่ได้ตั้งเตือน'}</div>
+      <button type="button" class="body" data-note="${esc(n.id)}">${when ? `<div class="when ${late ? 'neg' : ''}">${DOW[new Date(when + 'T12:00:00').getDay()]} ${dThai(when)}${d.at ? ' · ' + esc(d.at.slice(11, 16)) + ' น.' : ''}${late ? ' (เลยกำหนด)' : ''}</div>` : ''}
+      <div class="t1">${esc(d.title || '(ไม่มีชื่อเรื่อง)')}</div>
+      ${sub ? `<div class="t2">${esc(sub)}</div>` : ''}
       ${d.body ? `<div class="t3">${esc(d.body.length > 140 ? d.body.slice(0, 140) + '…' : d.body)}</div>` : ''}</button></div>`;
   };
+  const dated = open.filter(n => noteWhen(n)), undated = open.filter(n => !noteWhen(n));
   el.innerHTML = `
     <div class="card"><div class="head"><div><h2>เตือนความจำ</h2><div class="sub">เลือกหัวข้อ แล้วกด “+ เพิ่ม” ด้านล่างเพื่อจดเรื่องใหม่หรือตั้งเตือน</div></div><button class="btn sm" id="manTopic">จัดการหัวข้อ</button></div>
       <div class="chips"><button type="button" class="chipb ${state.memoTopic ? '' : 'on'}" data-topic="">ทั้งหมด (${cnt('')})</button>${T.map(t => `<button type="button" class="chipb ${state.memoTopic === t.id ? 'on' : ''}" data-topic="${esc(t.id)}">${esc((t.data.icon ? t.data.icon + ' ' : '') + t.data.name)} (${cnt(t.id)})</button>`).join('')}</div></div>
     <div class="card"><div class="head"><div><h2>${state.memoTopic ? esc(topicName(state.memoTopic)) : 'ทุกหัวข้อ'}</h2><div class="sub">ยังไม่เสร็จ ${open.length} เรื่อง</div></div><button class="btn sm pri" id="addNote">+ เพิ่ม</button></div>
-      ${open.map(row).join('') || '<div class="empty">ยังไม่มีเรื่องที่ต้องทำในหัวข้อนี้</div>'}
+      ${dated.map(row).join('')}${undated.length ? '<p class="secttl">ไม่ระบุวันที่</p>' + undated.map(row).join('') : ''}${open.length ? '' : '<div class="empty">ยังไม่มีเรื่องที่ต้องทำในหัวข้อนี้</div>'}
       ${done.length ? '<p class="secttl">เสร็จแล้ว (ล่าสุด)</p>' + done.map(row).join('') : ''}</div>`;
 }
 function noteDialog(id) {
