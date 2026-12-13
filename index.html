@@ -132,7 +132,10 @@
   nav.tabs button { white-space: nowrap; min-width: 0; }
   @media (max-width: 480px) { nav.tabs button { font-size: 11px; padding-left: 0; padding-right: 0; } nav.tabs button.fab { font-size: 12px; } }
   .btn.done { border-color: var(--good); }
-  #navMemo .wrap { grid-template-columns: 1fr 1.15fr 1fr; }
+  #navMemo .wrap { grid-template-columns: 1fr 1.15fr 1fr 1fr; }
+  .plan-day { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; padding: 6px 10px; border-radius: 8px; background: var(--wash); font-weight: 600; }
+  .plan-day.now { background: var(--accent); color: var(--accent-ink); }
+  .plan-time { flex: none; align-self: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .fab.addnew .plus { background: var(--accent); }
   .modecard { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 16px; margin-bottom: 12px; cursor: pointer; }
   .modecard:hover { background: var(--wash); }
@@ -176,6 +179,7 @@
 <main class="wrap">
   <section class="tab on" id="tab-mode"></section>
   <section class="tab" id="tab-memo"></section>
+  <section class="tab" id="tab-plan"></section>
   <section class="tab" id="tab-goal"></section>
   <section class="tab" id="tab-home"></section>
   <section class="tab" id="tab-tx"></section>
@@ -196,6 +200,7 @@
 <nav class="tabs" id="navMemo" hidden><div class="wrap">
   <button type="button" data-tab="memo"><span class="e">📝</span>เตือนความจำ</button>
   <button type="button" class="fab addnew" id="fabMemo" aria-label="เพิ่มเรื่องใหม่"><span class="plus">+</span><span>เพิ่ม</span></button>
+  <button type="button" data-tab="plan"><span class="e">📅</span>ตารางนัด</button>
   <button type="button" data-tab="goal"><span class="e">🎯</span>เป้าหมาย</button>
 </div></nav>
 <dialog id="dlg"></dialog>
@@ -844,9 +849,12 @@ function nextAt(at, rep) {
   } while (d <= now && ++guard < 5000);
   return fmtAt(d);
 }
+/* an appointment has at = date+time (LINE alert), or day = date only (no alert), or neither (plain task) */
+function noteWhen(n) { return String(n.data.at || n.data.day || ''); }
+function noteLate(d) { return !d.done && (d.at ? d.at < fmtAt(new Date()) : !!d.day && d.day < today()); }
 function memoList() {
   return all('note').filter(n => !state.memoTopic || n.data.topic === state.memoTopic)
-    .sort((a, b) => ((a.data.done ? 1 : 0) - (b.data.done ? 1 : 0)) || String(a.data.at || '9999').localeCompare(String(b.data.at || '9999')) || b.m - a.m);
+    .sort((a, b) => ((a.data.done ? 1 : 0) - (b.data.done ? 1 : 0)) || (noteWhen(a) || '9999').localeCompare(noteWhen(b) || '9999') || b.m - a.m);
 }
 function completeNote(id) {
   const n = db.recs[id]; if (!n) return;
@@ -914,13 +922,13 @@ function setMode(m) {
 
 /* ----- notes / reminders ----- */
 function renderMemo() {
-  const el = $('#tab-memo'), T = topics(), L = memoList(), open = L.filter(n => !n.data.done), done = L.filter(n => n.data.done).slice(0, 20), now = fmtAt(new Date());
+  const el = $('#tab-memo'), T = topics(), L = memoList(), open = L.filter(n => !n.data.done), done = L.filter(n => n.data.done).slice(0, 20);
   const cnt = id => all('note').filter(n => !n.data.done && (!id || n.data.topic === id)).length;
   const row = n => {
-    const d = n.data, late = !d.done && d.at && d.at < now;
+    const d = n.data, late = noteLate(d);
     return `<div class="memo ${d.done ? 'isdone' : ''}"><button type="button" class="tick" data-notedone="${esc(n.id)}" aria-label="${d.done ? 'ยกเลิกเสร็จ' : 'ทำเสร็จแล้ว'}">${d.done ? '☑' : '☐'}</button>
       <button type="button" class="body" data-note="${esc(n.id)}"><div class="t1">${esc(d.title || '(ไม่มีชื่อเรื่อง)')}</div>
-      <div class="t2">${state.memoTopic ? '' : esc(topicName(d.topic)) + ' · '}${d.at ? '<span class="' + (late ? 'neg' : '') + '">⏰ ' + atThai(d.at) + (late ? ' (เลยเวลา)' : '') + '</span>' + (d.rep ? ' · 🔁 ' + REPS[d.rep] : '') : 'ไม่ได้ตั้งเตือน'}</div>
+      <div class="t2">${state.memoTopic ? '' : esc(topicName(d.topic)) + ' · '}${d.at ? '<span class="' + (late ? 'neg' : '') + '">⏰ ' + atThai(d.at) + (late ? ' (เลยเวลา)' : '') + '</span>' + (d.rep ? ' · 🔁 ' + REPS[d.rep] : '') : d.day ? '<span class="' + (late ? 'neg' : '') + '">📅 ' + dThai(d.day) + (late ? ' (เลยวัน)' : '') + '</span>' : 'ไม่ได้ตั้งเตือน'}</div>
       ${d.body ? `<div class="t3">${esc(d.body.length > 140 ? d.body.slice(0, 140) + '…' : d.body)}</div>` : ''}</button></div>`;
   };
   el.innerHTML = `
@@ -937,7 +945,8 @@ function noteDialog(id) {
     <label class="f"><span>หัวข้อ</span><select name="topic">${T.map(t => `<option value="${esc(t.id)}" ${d.topic === t.id ? 'selected' : ''}>${esc((t.data.icon ? t.data.icon + ' ' : '') + t.data.name)}</option>`).join('')}</select></label>
     <label class="f"><span>เรื่อง / งานที่สั่ง / หัวข้อประชุม</span><input name="title" required maxlength="150" value="${esc(d.title)}"></label>
     <label class="f"><span>รายละเอียด / บันทึกการประชุม (ไม่บังคับ)</span><textarea name="body" maxlength="5000" style="min-height:140px">${esc(d.body || '')}</textarea></label>
-    <label class="f"><span>เตือนวันที่และเวลา (เว้นว่าง = ไม่เตือน)</span><input name="at" type="datetime-local" value="${esc(d.at || '')}"></label>
+    <div class="grid2"><label class="f"><span>วันที่ (เว้นว่างได้)</span><input name="day" type="date" value="${esc((d.at || d.day || '').slice(0, 10))}"></label>
+    <label class="f"><span>เวลานัด (ใส่ = เตือน LINE)</span><input name="tm" type="time" value="${esc((d.at || '').slice(11, 16))}"></label></div>
     <div class="grid2"><label class="f"><span>เตือนแบบวนซ้ำ</span><select name="rep">${Object.keys(REPS).map(k => `<option value="${k}" ${(d.rep || '') === k ? 'selected' : ''}>${REPS[k]}</option>`).join('')}</select></label>
     <label class="f"><span>เสียงเตือน</span><select name="sound">${Object.keys(SOUNDS).map(k => `<option value="${k}" ${(d.sound || 'bell') === k ? 'selected' : ''}>${SOUNDS[k][0]}</option>`).join('')}</select></label></div>
     <div class="row" style="margin:-4px 0 10px"><button type="button" class="btn sm" id="sndTry">▶ ลองฟังเสียง</button></div>
@@ -948,12 +957,14 @@ function noteDialog(id) {
   if ($('#ntDel')) $('#ntDel').onclick = () => { removeRec(id); dlg.close(); render(); toast('ลบแล้ว'); };
   f.onsubmit = ev => {
     ev.preventDefault();
-    const title = f.elements.title.value.trim(), at = f.elements.at.value ? f.elements.at.value.slice(0, 16) : '', rep = f.elements.rep.value;
+    const title = f.elements.title.value.trim(), day = f.elements.day.value, tm = f.elements.tm.value.slice(0, 5), at = day && tm ? day + 'T' + tm : '', rep = f.elements.rep.value;
+    if (tm && !day) return toast('ใส่วันที่ด้วย จึงจะตั้งเวลาได้');
     if (!title) return toast('ใส่ชื่อเรื่อง'); if (rep && !at) return toast('ตั้งวันที่และเวลาก่อน จึงจะวนซ้ำได้');
     const data = Object.assign({}, d, { topic: f.elements.topic.value, title, body: f.elements.body.value.trim(), at, rep, sound: f.elements.sound.value });
-    if (old && old.data.at !== at) data.done = false;
+    if (day && !at) data.day = day; else delete data.day;
+    if (old && noteWhen(old) !== (at || data.day || '')) data.done = false;
     try { localStorage.setItem(LS + '.sound', data.sound); } catch (e) { /* ignore */ }
-    put('note', id || uid('n_'), data); dlg.close(); render(); toast(at ? 'บันทึกแล้ว จะเตือน ' + atThai(at) : 'บันทึกแล้ว');
+    put('note', id || uid('n_'), data); dlg.close(); render(); toast(at ? 'บันทึกแล้ว จะเตือน ' + atThai(at) : day ? 'บันทึกแล้ว (ไม่ใส่เวลา จึงไม่เตือน)' : 'บันทึกแล้ว');
   };
   if (!old) f.elements.title.focus();
 }
@@ -976,6 +987,60 @@ function topicDialog() {
     if (nw) put('topic', uid('tp_'), { name: nw, icon: '📁', order: T.length ? Math.max.apply(null, T.map(t => num(t.data.order))) + 1 : 0 });
     dlg.close(); render(); toast('บันทึกหัวข้อแล้ว');
   };
+}
+
+/* ----- appointment table: date first, then item, then time; undated tasks at the bottom ----- */
+function renderPlan() {
+  const N = all('note'), open = N.filter(n => !n.data.done), td = today(), tmr = addDays(td, 1);
+  const byWhen = (a, b) => noteWhen(a).localeCompare(noteWhen(b)) || a.m - b.m;
+  const dated = open.filter(n => noteWhen(n)).sort(byWhen), undated = open.filter(n => !noteWhen(n)).sort((a, b) => a.m - b.m);
+  const done = N.filter(n => n.data.done).sort((a, b) => String(b.data.doneAt || '').localeCompare(String(a.data.doneAt || ''))).slice(0, 5);
+  const row = (n, withDate) => {
+    const d = n.data, sub = [withDate && noteWhen(n) ? dThai(noteWhen(n).slice(0, 10)) : '', topicName(d.topic), d.rep ? '🔁 ' + REPS[d.rep] : ''].filter(Boolean).join(' · ');
+    return `<div class="memo ${d.done ? 'isdone' : ''}"><button type="button" class="tick" data-notedone="${esc(n.id)}" aria-label="${d.done ? 'ยกเลิกเสร็จ' : 'ทำเสร็จแล้ว'}">${d.done ? '☑' : '☐'}</button>
+      <button type="button" class="body" data-note="${esc(n.id)}"><div class="t1">${esc(d.title || '(ไม่มีชื่อเรื่อง)')}</div><div class="t2">${esc(sub)}</div></button>
+      ${d.at ? `<span class="plan-time ${noteLate(d) ? 'neg' : ''}">${esc(d.at.slice(11, 16))} น.</span>` : ''}</div>`;
+  };
+  const late = dated.filter(n => noteLate(n.data)), days = {};
+  for (const n of dated) if (!noteLate(n.data)) { const k = noteWhen(n).slice(0, 10); (days[k] = days[k] || []).push(n); }
+  const head = k => (k === td ? 'วันนี้ · ' : k === tmr ? 'พรุ่งนี้ · ' : '') + DOW[new Date(k + 'T12:00:00').getDay()] + ' ' + dThai(k);
+  $('#tab-plan').innerHTML = `
+    <div class="card"><div class="head"><div><h2>ตารางนัด</h2><div class="sub">เรียงตามวันที่ · มีนัด ${Object.keys(days).length} วัน · งานไม่ระบุวัน ${undated.length}</div></div><button class="btn sm pri" id="addNote">+ เพิ่ม</button></div>
+      ${late.length ? '<p class="secttl neg">เลยกำหนดแล้ว ยังไม่ได้ติ๊ก</p>' + late.map(n => row(n, true)).join('') : ''}
+      ${Object.keys(days).sort().map(k => `<div class="plan-day ${k === td ? 'now' : ''}"><span>${head(k)}</span><span>${days[k].length} รายการ</span></div>` + days[k].map(n => row(n)).join('')).join('')}
+      ${dated.length ? '' : '<div class="empty">ยังไม่มีนัดที่ระบุวันที่</div>'}</div>
+    <div class="card"><h2>งานที่ต้องทำ (ไม่ระบุวัน)</h2>${undated.map(n => row(n)).join('') || '<div class="empty">ไม่มีงานค้าง</div>'}
+      ${done.length ? '<p class="secttl">เสร็จแล้ว (ล่าสุด)</p>' + done.map(n => row(n, true)).join('') : ''}</div>${pushCard()}`;
+}
+
+/* ----- phone notifications (Web Push); on iPhone only the app added to the Home Screen can receive them ----- */
+function pushCard() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let body;
+  if (ios && !standalone) body = '<p class="note">บนไอโฟน: เปิดหน้านี้ใน Safari → กดปุ่มแชร์ → “เพิ่มไปยังหน้าจอโฮม” แล้วเปิดแอปจากไอคอนนั้น จึงจะเปิดการแจ้งเตือนได้</p>';
+  else if (!can) body = '<p class="note">เครื่องนี้ยังรับการแจ้งเตือนไม่ได้ (ไอโฟนต้อง iOS 16.4 ขึ้นไป)</p>';
+  else if (!cloud.pass) body = '<p class="note">เชื่อมข้อมูลด้วยรหัสจับคู่ก่อน (ปุ่ม ⚙️) จึงจะเปิดการแจ้งเตือนได้</p>';
+  else if (Notification.permission === 'denied') body = '<p class="note">การแจ้งเตือนถูกปิดไว้ ให้เปิดใน การตั้งค่าของเครื่อง → การแจ้งเตือน → แอปนี้</p>';
+  else body = '<p class="note" style="margin-bottom:8px">ถึงเวลานัด มือถือจะเด้งเตือนพร้อมกับ LINE</p><div class="row"><button class="btn pri" id="pushOn">🔔 เปิดแจ้งเตือนเครื่องนี้</button><button class="btn" id="pushTest">ส่งทดสอบ</button></div>';
+  return '<div class="card"><h2>เตือนบนมือถือ</h2>' + body + '</div>';
+}
+async function pushOn() {
+  try {
+    if (await Notification.requestPermission() !== 'granted') { render(); return toast('ยังไม่ได้อนุญาตการแจ้งเตือน'); }
+    await navigator.serviceWorker.register('./sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    const k = await rpc('mn_push_key', { p_pass: cloud.pass });
+    if (!k.ok || !k.key) return toast(k.ok ? 'ระบบแจ้งเตือนยังตั้งค่าไม่เสร็จ' : errText(k.error));
+    const key = Uint8Array.from(atob(k.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const r = await rpc('mn_push_sub', { p_pass: cloud.pass, p_sub: sub.toJSON() });
+    toast(r.ok ? 'เปิดการแจ้งเตือนเครื่องนี้แล้ว' : errText(r.error));
+  } catch (e) { toast('เปิดการแจ้งเตือนไม่สำเร็จ: ' + e.message); }
+}
+async function pushTest() {
+  const r = await rpc('mn_push_test', { p_pass: cloud.pass });
+  toast(!r.ok ? errText(r.error) : r.devices ? 'ส่งทดสอบแล้ว รอสักครู่' : 'ยังไม่มีเครื่องที่เปิดแจ้งเตือน กดเปิดก่อน');
 }
 
 /* ----- goal checklists ----- */
@@ -1086,13 +1151,13 @@ function cutDialog(id) {
     try { await sync(); const r = await rpc('mn_cut_report', { p_pass: cloud.pass }); toast(r.ok ? 'ส่งรีพอร์ตเข้า LINE แล้ว' : (ERR[r.error] || 'ส่งไม่สำเร็จ: ' + r.error)); } catch (e) { toast('ส่งไม่ได้ ตรวจสอบอินเทอร์เน็ต'); }
   };
 }
-const RENDER = { mode: renderMode, memo: renderMemo, goal: renderGoal, home: renderHome, tx: renderTx, rec: renderRec, debt: renderDebt, acct: renderAcct, set: renderSet };
+const RENDER = { mode: renderMode, memo: renderMemo, plan: renderPlan, goal: renderGoal, home: renderHome, tx: renderTx, rec: renderRec, debt: renderDebt, acct: renderAcct, set: renderSet };
 function render() { RENDER[state.tab](); setChip(); }
 function go(tab) {
   state.tab = tab;
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + tab));
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  const chooser = tab === 'mode', memo = tab === 'memo' || tab === 'goal' || (tab === 'set' && state.mode === 'memo');
+  const chooser = tab === 'mode', memo = tab === 'memo' || tab === 'plan' || tab === 'goal' || (tab === 'set' && state.mode === 'memo');
   $('#navMoney').hidden = chooser || memo; $('#navMemo').hidden = chooser || !memo; $('#modeBtn').hidden = chooser;
   $('#ttl').textContent = chooser ? 'โปรแกรมของฉัน' : memo ? 'เตือนความจำ' : 'บันทึกการเงิน';
   render(); window.scrollTo(0, 0);
@@ -1396,6 +1461,8 @@ document.querySelector('main').addEventListener('click', async ev => {
       case 'passChange': { const n = $('#newPass').value; if (n.length < 6) return toast(ERR.short); t.disabled = true; const r = await rpc('mn_change_pass', { p_pass: cloud.pass, p_new: n }); if (!r.ok) { t.disabled = false; return toast(errText(r.error)); } cloud.pass = n; persist(); render(); return toast('เปลี่ยนรหัสแล้ว เครื่องอื่นต้องใส่รหัสใหม่'); }
       case 'syncNow': { const ok = await sync(); toast(ok ? 'ซิงก์แล้ว' : 'ยังซิงก์ไม่ได้'); return render(); }
       case 'cloudOff': cloud.pass = ''; cloud.since = 0; cloud.err = ''; state.line = null; state.setup = null; persist(); render(); checkCloud(); return toast('ตัดการเชื่อมต่อแล้ว ข้อมูลในเครื่องนี้ยังอยู่');
+      case 'pushOn': return pushOn();
+      case 'pushTest': return await pushTest();
       case 'lineLoad': return loadLine();
       case 'lineSave': t.disabled = true; if (await saveLine()) await loadLine(); else t.disabled = false; return;
       case 'lineLink': { t.disabled = true; if (!(await saveLine(true))) { t.disabled = false; return; } const r = await rpc('mn_line_link', { p_pass: cloud.pass }); if (!r.ok) { t.disabled = false; return toast(errText(r.error)); } toast('ส่งรหัส 8 หลักที่แสดงด้านล่างให้บอทในไลน์'); return loadLine(); }
