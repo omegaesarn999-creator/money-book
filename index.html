@@ -59,6 +59,8 @@
   .tile .value { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
   @media (max-width: 520px) { .tiles { grid-template-columns: 1fr 1fr; } .tiles .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } .hero .value { font-size: 40px; } }
   .pos { color: var(--good); } .neg { color: var(--bad); }
+  .chip.on { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 600; }
+  .chips .chip { flex: 0 0 auto; padding: 6px 12px; }
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
   .seg button { border: 0; background: none; padding: 6px 12px; font-size: 14px; cursor: pointer; color: var(--ink2); }
   .seg button.on { background: var(--wash); color: var(--ink); font-weight: 600; }
@@ -249,7 +251,7 @@ function dThai(s) { const p = s.split('-'); return (+p[2]) + ' ' + MON[+p[1] - 1
 function mThai(k) { const p = k.split('-'); return MON[+p[1] - 1] + ' ' + ((+p[0] + 543) % 100); }
 function uid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200); }
+function toast(msg, ms) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms || 3200); }
 
 /* ---------- data ---------- */
 const all = k => Object.values(db.recs).filter(r => r.kind === k && !r.del);
@@ -288,7 +290,7 @@ function ensureDefaults() {
   persist();
 }
 function addCategory(kind, name) {
-  const cs = cats(), next = { exp: cs.exp.slice(), inc: cs.inc.slice() };
+  const cs = cats(), next = { exp: cs.exp.slice(), inc: cs.inc.slice(), cap: Object.assign({}, caps()) };
   if (next[kind].includes(name)) return false;
   const i = next[kind].indexOf('อื่นๆ');
   if (i >= 0) next[kind].splice(i, 0, name); else next[kind].push(name);
@@ -431,6 +433,28 @@ function txRow(t) {
   if (d.tm) sub = d.tm + ' น. · ' + sub;
   return `<button type="button" class="item" data-tx="${esc(t.id)}"><span class="ic">${ICON[d.t] || '•'}</span><span class="mid"><div class="t1">${esc(title)}</div><div class="t2">${esc(sub)}</div></span><span class="amt ${cls}">${amt}</span></button>`;
 }
+/* หมวดที่เลือกดูเฉพาะ + งบต่อเดือน (เก็บในเครื่องนี้) */
+const CATSEL = LS + '.catsel';
+/* เพดานรายจ่ายต่อเดือนรายหมวด (เก็บใน conf.cap ซิงก์ข้ามเครื่อง) · เตือนเมื่อเหลือไม่เกิน 15% ของเพดาน */
+const CAP_WARN = 0.15;
+function caps() { const c = cats().cap; return (c && typeof c === 'object') ? c : {}; }
+function capStatus(month) {
+  const cp = caps(), spent = {};
+  for (const x of catTotals(month)) spent[x.name] = x.v;
+  return Object.keys(cp).filter(n => num(cp[n]) > 0).map(n => {
+    const cap = num(cp[n]), v = spent[n] || 0, left = cap - v;
+    return { name: n, cap, v, left, pct: v / cap * 100, st: v > cap ? 'over' : left <= cap * CAP_WARN ? 'warn' : 'ok' };
+  }).sort((a, b) => b.pct - a.pct);
+}
+function capMsg(s) { return s.st === 'over' ? `หมวด “${s.name}” เกินเพดาน ${fmt(-s.left)} บาท (ใช้ ${fmt(s.v)} จากเพดาน ${fmt(s.cap)})` : `หมวด “${s.name}” ใกล้ถึงเพดานแล้ว ใช้ ${fmt(s.v)} จาก ${fmt(s.cap)} (${s.pct.toFixed(0)}%) เหลืออีก ${fmt(s.left)} บาท`; }
+function capColor(st) { return st === 'over' ? 'var(--bad)' : st === 'warn' ? '#e08a00' : 'var(--s1)'; }
+function catSel() { const s = loadJSON(CATSEL, []); return Array.isArray(s) ? s : []; }
+function catBudget() { return num(localStorage.getItem(CATBUD)); }
+function catTxList(month, sel) {
+  const L = txs().filter(t => t.data.t === 'exp' && ym(t.data.d) === month && sel.includes(t.data.cat || 'อื่นๆ'))
+    .sort((a, b) => b.data.d.localeCompare(a.data.d) || String(b.data.tm || '').localeCompare(String(a.data.tm || '')) || b.m - a.m);
+  return L.length ? `<div class="list">${L.slice(0, 50).map(txRow).join('')}${L.length > 50 ? `<div class="empty">แสดง 50 รายการแรกจาก ${L.length}</div>` : ''}</div>` : `<div class="empty">ไม่มีรายการในหมวดที่เลือก</div>`;
+}
 function renderHome() {
   const el = $('#tab-home'), c = calc(), A = accts(), T = txs();
   if (!A.length) {
@@ -440,7 +464,20 @@ function renderHome() {
   const joinHtml = (!cloud.pass && state.setup) ? `<div class="card"><div class="head"><div><h2>เชื่อมกับข้อมูลออนไลน์ของคุณ</h2><div class="sub">เครื่องนี้ยังไม่ได้เชื่อม ที่คอมหรือเครื่องที่ใช้อยู่ ให้กด “⚙️ ตั้งค่า” → “ขอรหัสจับคู่ 6 หลัก” แล้วพิมพ์เลข 6 หลักนั้นที่นี่</div></div></div>
       <label class="f"><span>รหัสจับคู่ 6 หลัก (หรือรหัสเชื่อมต่อแบบยาว)</span><input type="text" id="homeKey" inputmode="numeric" autocomplete="off" placeholder="เช่น 123456" style="font-size:22px;letter-spacing:3px"></label><button class="btn pri" id="homeJoin">เชื่อมต่อ</button></div>` : '';
   const mt = monthTotals(6), cur = mt[mt.length - 1], left = cur.inc - cur.exp;
-  const ct = catTotals(state.catMonth), cmax = ct.length ? ct[0].v : 1, csum = ct.reduce((s, x) => s + x.v, 0);
+  const ctAll = catTotals(state.catMonth), sel = catSel(), selOn = sel.length > 0;
+  const ct = selOn ? ctAll.filter(x => sel.includes(x.name)) : ctAll, cmax = ct.length ? ct[0].v : 1, csum = ct.reduce((s, x) => s + x.v, 0);
+  const catNames = [...new Set([...cats().exp, ...ctAll.map(x => x.name)])];
+  const selMonths = selOn ? Array.from({ length: 6 }, (_, i) => { const k = mKey(mIdx(state.catMonth) - 5 + i); return { k, v: catTotals(k).filter(x => sel.includes(x.name)).reduce((s, x) => s + x.v, 0) }; }) : [];
+  const smax = Math.max(1, ...selMonths.map(x => x.v));
+  const cs0 = capStatus(ym(today())), cwarn = cs0.filter(s => s.st !== 'ok');
+  const capHtml = cs0.length ? `<div class="card" ${cwarn.length ? 'style="border-color:' + (cwarn.some(s => s.st === 'over') ? 'var(--bad)' : '#e08a00') + '"' : ''}><div class="head"><div><h2>${cwarn.length ? '⚠️ ' : ''}เพดานรายจ่ายเดือนนี้</h2><div class="sub">${mThai(ym(today()))} · เตือนเมื่อเหลือไม่เกิน 15% ของเพดาน</div></div><button class="btn sm" data-go="set">ตั้งเพดาน</button></div>
+      ${cwarn.map(s => `<p style="margin:6px 0;font-weight:600;color:${capColor(s.st)}">${s.st === 'over' ? '🚫' : '⚠️'} ${esc(capMsg(s))}</p>`).join('')}
+      <div class="cats">${cs0.map(s => `<div class="r"><span class="n" title="${esc(s.name)}">${esc(s.name)}</span><span class="b"><i style="width:${Math.min(100, s.pct).toFixed(1)}%;background:${capColor(s.st)}"></i></span><span class="v">${fmt(s.v)} / ${fmt(s.cap)}</span></div>`).join('')}</div></div>` : '';
+  const catCtl = `<div class="chips" style="margin:10px 0 6px"><button type="button" class="chip ${selOn ? '' : 'on'}" data-catclear="1">ทุกหมวด</button>${catNames.map(n => `<button type="button" class="chip ${sel.includes(n) ? 'on' : ''}" data-catsel="${esc(n)}" aria-pressed="${sel.includes(n)}">${esc(n)}</button>`).join('')}</div>`;
+  const budHtml = selOn ? `<div class="note" style="margin-bottom:4px">ย้อนหลัง 6 เดือน (เฉพาะหมวดที่เลือก)</div>
+      <div class="cats">${selMonths.map(x => `<div class="r"><span class="n">${mThai(x.k)}</span><span class="b"><i style="width:${(x.v / smax * 100).toFixed(1)}%"></i></span><span class="v">${fmt(x.v)}</span></div>`).join('')}</div>
+      <div class="note" style="margin:10px 0 4px">รายการในหมวดที่เลือก (${mThai(state.catMonth)})</div>
+      ${catTxList(state.catMonth, sel)}` : '';
   const rs = recStatus(ym(today())), due = rs.filter(x => x.r.data.dir !== 'inc' && !x.tx), wait = rs.filter(x => x.r.data.dir === 'inc' && !x.tx), cl = claimList().filter(x => !x.tx);
   const pendHtml = (rs.length || cl.length || c.recv) ? `<div class="card"><div class="head"><div><h2>รายการประจำเดือนนี้</h2><div class="sub">สิ่งที่ยังค้างอยู่ของ ${mThai(ym(today()))}</div></div><button class="btn sm" data-go="rec">เปิดดู / กดจ่ายแล้ว</button></div>
       <div class="tiles" style="margin-bottom:0">
@@ -450,6 +487,7 @@ function renderHome() {
   const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || String(b.data.tm || '').localeCompare(String(a.data.tm || '')) || b.m - a.m).slice(0, 5);
   el.innerHTML = `
     ${joinHtml}
+    ${capHtml}
     <div class="card hero"><div class="label">🏦 เงินในบัญชีธนาคาร (รวมทุกบัญชีธนาคาร)</div><div class="value ${c.bank < 0 ? 'neg' : ''}">${fmt(c.bank)}<small>บาท</small></div><div class="note" style="margin-top:4px">ยอดด้านล่างแสดงแยกกัน ไม่นำมารวมกับเงินในบัญชี</div>
       <div class="row" style="margin-top:12px;align-items:center"><button class="btn pri" id="cutBtn">✂️ ตัดยอด</button>${cuts().length ? `<button class="btn" id="cutLast">ดูการตัดยอดล่าสุด</button><span class="note">ครั้งที่ ${esc(cuts()[cuts().length - 1].data.n)} · ${atThai(cuts()[cuts().length - 1].data.at)}</span>` : '<span class="note">กดทุกครั้งที่เช็กยอดเงินในบัญชีตรงแล้ว โปรแกรมจะจำยอดไว้เทียบกับครั้งถัดไป</span>'}</div></div>
     <div class="tiles">
@@ -473,9 +511,10 @@ function renderHome() {
       <div class="chart" id="chBars"></div>
       <details class="tbl"><summary>ดูเป็นตาราง</summary><table><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr>
       ${mt.map(x => `<tr><td>${mThai(x.k)}</td><td>${fmt(x.inc)}</td><td>${fmt(x.exp)}</td><td>${signed(x.inc - x.exp)}</td></tr>`).join('')}</table></details></div>
-    <div class="card"><div class="head"><div><h2>รายจ่ายตามหมวด</h2><div class="sub">รวม ${fmt(csum)} บาท</div></div>
+    <div class="card"><div class="head"><div><h2>รายจ่ายตามหมวด</h2><div class="sub">${selOn ? 'เฉพาะ ' + sel.length + ' หมวดที่เลือก · ' : ''}รวม ${fmt(csum)} บาท</div></div>
       <div style="width:170px"><input type="month" id="catMonth" value="${state.catMonth}" aria-label="เลือกเดือน"></div></div>
-      ${ct.length ? `<div class="cats">${ct.map(x => `<div class="r"><span class="n" title="${esc(x.name)}">${esc(x.name)}</span><span class="b"><i style="width:${(x.v / cmax * 100).toFixed(1)}%"></i></span><span class="v">${fmt(x.v)}</span></div>`).join('')}</div>` : `<div class="empty">ยังไม่มีรายจ่ายในเดือนนี้</div>`}</div>
+      ${catCtl}${budHtml}
+      ${ct.length ?`<div class="cats">${ct.map(x => { const cp = num(caps()[x.name]), st = cp > 0 ? capStatus(state.catMonth).find(s => s.name === x.name) : null; return `<div class="r"><span class="n" title="${esc(x.name)}">${esc(x.name)}</span><span class="b"><i style="width:${(x.v / cmax * 100).toFixed(1)}%${st ? ';background:' + capColor(st.st) : ''}"></i></span><span class="v">${fmt(x.v)}${st ? `<small style="display:block;font-size:11px;color:${capColor(st.st)}">/ ${fmt(cp)} (${st.pct.toFixed(0)}%)</small>` : ''}</span></div>`; }).join('')}</div>` : `<div class="empty">ยังไม่มีรายจ่ายในเดือนนี้</div>`}</div>
     <div class="card"><div class="head"><h2>รายการล่าสุด</h2><button class="btn sm" data-go="tx">ดูทั้งหมด</button></div>
       ${recent.length ? recent.map(t => `<div class="note" style="margin:6px 2px 2px">${dThai(t.data.d)}</div>` + txRow(t)).join('') : `<div class="empty">ยังไม่มีรายการ กดปุ่ม “จ่าย” (สีส้ม) หรือ “รับ” (สีเขียว) ด้านล่างเพื่อเริ่มจด</div>`}</div>`;
   drawLine($('#chLine'), netSeries(state.range, c));
@@ -579,7 +618,7 @@ function renderSet() {
       <li>เชิญ “ขึ้นเงินขอนแก่น” เข้ากลุ่มไลน์ที่ต้องการ</li>
       <li>กดปุ่ม “เชื่อมแชตไลน์” ด้านบน จะได้รหัส 8 หลัก</li>
       <li>พิมพ์รหัสนั้นในกลุ่ม ภายใน 15 นาที บอทจะตอบว่าเชื่อมแล้ว รายงานและการเตือนจะส่งเข้ากลุ่มนั้น</li>
-      <li>จากนั้นพิมพ์ถามบอทในกลุ่มได้ตลอด: วันนี้ / สรุป / เดือนนี้ / ยอด / บัตร / ค้าง / เตือน (มีปุ่มให้กดใต้ข้อความของบอท) บอทจะเงียบเมื่อคุยเรื่องอื่น</li></ol></div>` : `<div class="note" style="margin-top:12px">ตั้งค่าบอทครั้งแรก<ol>
+      <li>จากนั้นพิมพ์ถามบอทในกลุ่มได้ตลอด: วันนี้ / สรุป / เดือนนี้ / ยอด / บัตร / ค้าง / เตือน / รายงาน (รายจ่าย 10 อันดับ + หมวดใกล้เพดาน) (มีปุ่มให้กดใต้ข้อความของบอท) บอทจะเงียบเมื่อคุยเรื่องอื่น</li></ol></div>` : `<div class="note" style="margin-top:12px">ตั้งค่าบอทครั้งแรก<ol>
       <li>เข้า developers.line.biz → เลือก Provider → เลือกหรือสร้างช่อง Messaging API (LINE OA ที่จะเป็นบอทการเงิน)</li>
       <li>แท็บ Basic settings → คัดลอก Channel secret มาวางด้านบน</li>
       <li>แท็บ Messaging API → Channel access token (long-lived) → กด Issue → คัดลอกมาวางด้านบน แล้วกด “บันทึก”</li>
@@ -587,7 +626,7 @@ function renderSet() {
       <li>ใน LINE Official Account Manager → ตั้งค่าการตอบกลับ → ปิด “ข้อความตอบกลับอัตโนมัติ” (ไม่อย่างนั้นจะตอบซ้อนกับบอท)</li>
       <li>ถ้าจะใช้ในกลุ่มไลน์: LINE Official Account Manager → ตั้งค่า → ตั้งค่าบัญชี → เปิด “อนุญาตให้เข้าร่วมแชตกลุ่ม” แล้วเพิ่มบอทเป็นเพื่อนและเชิญเข้ากลุ่ม</li>
       <li>กลับมากด “เชื่อมแชตไลน์” → พิมพ์รหัส 8 หลักที่ได้ ในกลุ่มนั้น (หรือในแชตส่วนตัวกับบอท) รายงานและการเตือนจะส่งไปที่นั่น</li>
-      <li>จากนั้นพิมพ์ถามบอทได้ตลอด: วันนี้ / สรุป / เดือนนี้ / ยอด / บัตร / ค้าง / เตือน (มีปุ่มให้กดใต้ข้อความของบอท) ในกลุ่มบอทจะเงียบเมื่อคุยเรื่องอื่น</li></ol></div>`}`;
+      <li>จากนั้นพิมพ์ถามบอทได้ตลอด: วันนี้ / สรุป / เดือนนี้ / ยอด / บัตร / ค้าง / เตือน / รายงาน (รายจ่าย 10 อันดับ + หมวดใกล้เพดาน) (มีปุ่มให้กดใต้ข้อความของบอท) ในกลุ่มบอทจะเงียบเมื่อคุยเรื่องอื่น</li></ol></div>`}`;
   el.innerHTML = `
     <div class="card"><div class="head"><div><h2>คลาวด์และการซิงก์</h2></div></div>${cloudHtml}</div>
     <div class="card"><div class="head"><div><h2>ใช้บนมือถือ</h2><div class="sub">เปิดจากมือถือได้ทุกที่ ข้อมูลเดียวกับเครื่องนี้</div></div></div>
@@ -599,6 +638,9 @@ function renderSet() {
       <div class="f"><span>เพิ่มหมวดรายรับ</span><div class="row" style="flex-wrap:nowrap"><input id="addCatInc" maxlength="40" placeholder="ชื่อหมวดใหม่"><button class="btn recv" data-addcat="inc">+ เพิ่ม</button></div></div></div>
       <div class="grid2"><label class="f"><span>หมวดรายจ่าย</span><textarea id="catExp">${esc(cs.exp.join('\n'))}</textarea></label><label class="f"><span>หมวดรายรับ</span><textarea id="catInc">${esc(cs.inc.join('\n'))}</textarea></label></div>
       <button class="btn" id="catSave">บันทึกหมวดหมู่</button></div>
+    <div class="card"><div class="head"><div><h2>เพดานรายจ่ายต่อเดือน</h2><div class="sub">ตั้งเพดานเป็นบาทต่อเดือนรายหมวด เช่น กิน 6,000 ระบบจะเตือนเมื่อเหลือไม่เกิน 15% ของเพดาน และเตือนอีกเมื่อเกิน · หมวดที่เว้นว่างไว้ = ไม่จำกัด</div></div></div>
+      <div class="grid2">${cats().exp.map(n => `<label class="f"><span>${esc(n)}</span><input type="number" inputmode="decimal" min="0" step="1" placeholder="ไม่จำกัด" data-capcat="${esc(n)}" value="${caps()[n] > 0 ? esc(caps()[n]) : ''}"></label>`).join('')}</div>
+      <button class="btn" id="capSave">บันทึกเพดาน</button></div>
     <div class="card"><div class="head"><div><h2>สำรองข้อมูล</h2><div class="sub">ดาวน์โหลดข้อมูลทั้งหมดเป็นไฟล์ หรือนำไฟล์สำรองกลับเข้ามารวม</div></div></div>
       <div class="row"><button class="btn" id="exp">ดาวน์โหลดไฟล์สำรอง</button><button class="btn" id="impBtn">นำเข้าไฟล์สำรอง</button><input type="file" id="imp" accept="application/json,.json" hidden></div></div>`;
 }
@@ -1239,7 +1281,9 @@ function txDialog(id, preset) {
       for (const k of ['rec', 'rm', 'claim', 'cr', 'debt', 'dr']) if (d[k]) data[k] = d[k];       /* links to a recurring item / company claim */
       put('tx', id || uid('t_'), data);
       if (!isAdj) { localStorage.setItem(LAST, d.a); const ty = db.recs[d.a] && db.recs[d.a].data.type; if (ty) localStorage.setItem(LAST + '.' + ty, d.a); }
-      dlg.close(); render(); toast('บันทึกแล้ว');
+      dlg.close(); render();
+      const cw = d.t === 'exp' ? capStatus(ym(d.d)).find(s => s.name === data.cat && s.st !== 'ok') : null;
+      toast(cw ? (cw.st === 'over' ? '🚫 ' : '⚠️ ') + capMsg(cw) : 'บันทึกแล้ว', cw ? 7000 : 0);
     };
     if (!old) f.elements.amt.focus();
   };
@@ -1433,6 +1477,8 @@ document.querySelector('main').addEventListener('click', async ev => {
   if (ds.go) return go(ds.go);
   if (ds.tx) return txDialog(ds.tx);
   if (ds.range) { state.range = +ds.range; return render(); }
+  if (ds.catclear) { localStorage.removeItem(CATSEL); return render(); }
+  if (ds.catsel) { const s = catSel(), i = s.indexOf(ds.catsel); if (i >= 0) s.splice(i, 1); else s.push(ds.catsel); localStorage.setItem(CATSEL, JSON.stringify(s)); return render(); }
   if (ds.recpay) return recPay(ds.recpay);
   if (ds.recundo) return recUndo(ds.recundo);
   if (ds.claimundo) return claimUndo(ds.claimundo);
@@ -1474,7 +1520,8 @@ document.querySelector('main').addEventListener('click', async ev => {
       case 'lineRPrev': { await sync(); const r = await rpc('mn_line_remind_preview', { p_pass: cloud.pass }); if (!r.ok) return toast(errText(r.error)); state.preview = r.text; return render(); }
       case 'linePrev': { await sync(); const r = await rpc('mn_summary', { p_pass: cloud.pass }); if (!r.ok) return toast(errText(r.error)); state.preview = r.text; return render(); }
       case 'lineTest': { t.disabled = true; await sync(); if (!(await saveLine(true))) { t.disabled = false; return; } const r = await rpc('mn_line_test', { p_pass: cloud.pass }); toast(r.ok ? 'ส่งเข้า LINE แล้ว ตรวจสอบในไลน์ได้เลย' : (ERR[r.error] || 'LINE ตอบกลับ: ' + r.error)); return loadLine(); }
-      case 'catSave': { const clean = s => [...new Set(s.split('\n').map(x => x.trim()).filter(Boolean))]; const e = clean($('#catExp').value), i = clean($('#catInc').value); if (!e.length || !i.length) return toast('ต้องมีอย่างน้อย 1 หมวดในแต่ละช่อง'); put('conf', 'conf', { exp: e, inc: i }); return toast('บันทึกหมวดหมู่แล้ว'); }
+      case 'catSave': { const clean = s => [...new Set(s.split('\n').map(x => x.trim()).filter(Boolean))]; const e = clean($('#catExp').value), i = clean($('#catInc').value); if (!e.length || !i.length) return toast('ต้องมีอย่างน้อย 1 หมวดในแต่ละช่อง'); put('conf', 'conf', { exp: e, inc: i, cap: Object.assign({}, caps()) }); return toast('บันทึกหมวดหมู่แล้ว'); }
+      case 'capSave': { const cap = {}; document.querySelectorAll('input[data-capcat]').forEach(inp => { const v = num(inp.value); if (v > 0) cap[inp.dataset.capcat] = v; }); const cs = cats(); put('conf', 'conf', { exp: cs.exp.slice(), inc: cs.inc.slice(), cap }); render(); return toast('บันทึกเพดานรายจ่ายแล้ว'); }
       case 'exp': { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'moneyBook', v: 1, at: new Date().toISOString(), recs: db.recs })], { type: 'application/json' })); a.download = 'money-backup-' + today() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return; }
       case 'impBtn': return $('#imp').click();
     }
