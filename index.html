@@ -488,6 +488,7 @@ function renderHome() {
   const recent = T.slice().sort((a, b) => b.data.d.localeCompare(a.data.d) || String(b.data.tm || '').localeCompare(String(a.data.tm || '')) || b.m - a.m).slice(0, 5);
   el.innerHTML = `
     ${joinHtml}
+    ${debtAlertHtml()}
     ${capHtml}
     <div class="card hero"><div class="label">🏦 เงินในบัญชีธนาคาร (รวมทุกบัญชีธนาคาร)</div><div class="value ${c.bank < 0 ? 'neg' : ''}">${fmt(c.bank)}<small>บาท</small></div><div class="note" style="margin-top:4px">ยอดด้านล่างแสดงแยกกัน ไม่นำมารวมกับเงินในบัญชี</div>
       <div class="row" style="margin-top:12px;align-items:center"><button class="btn pri" id="cutBtn">✂️ ตัดยอด</button>${cuts().length ? `<button class="btn" id="cutLast">ดูการตัดยอดล่าสุด</button><span class="note">ครั้งที่ ${esc(cuts()[cuts().length - 1].data.n)} · ${atThai(cuts()[cuts().length - 1].data.at)}</span>` : '<span class="note">กดทุกครั้งที่เช็กยอดเงินในบัญชีตรงแล้ว โปรแกรมจะจำยอดไว้เทียบกับครั้งถัดไป</span>'}</div></div>
@@ -809,7 +810,17 @@ function instInfo(x) {
   const per = num(d.per), tot = num(d.tot) || num(d.amt), paidN = Math.max(0, Math.floor(r2(tot - x.left) / per + 1e-6));
   const n = Math.ceil(tot / per - 1e-6), rem = Math.ceil(x.left / per - 1e-6), mk = mKey(mIdx(d.st || ym(d.d)) + paidN);
   const dim = new Date(+mk.slice(0, 4), +mk.slice(5, 7), 0).getDate(), due = mk + '-' + pad(Math.min(Math.max(1, +d.day || 1), dim));
-  return { per, tot, paidN, n, rem, due, late: x.left > 0 && due < today(), next: Math.min(per, x.left) };
+  const days = Math.round((new Date(today() + 'T12:00:00') - new Date(due + 'T12:00:00')) / 864e5);
+  return { per, tot, paidN, n, rem, due, days, late: x.left > 0 && due < today(), dueNow: x.left > 0 && due <= today(), next: Math.min(per, x.left) };
+}
+/* ถึงกำหนดผ่อนแล้วแต่ยังไม่ได้กดรับเงิน = เขายังไม่จ่าย */
+function debtAlerts() {
+  return debtList().map(x => ({ x, ii: instInfo(x) })).filter(v => v.ii && v.ii.dueNow).sort((a, b) => b.ii.days - a.ii.days);
+}
+function debtAlertHtml() {
+  const A = debtAlerts(); if (!A.length) return '';
+  return `<div class="card" style="border-color:var(--bad)"><div class="head"><div><h2>⚠️ ลูกหนี้ถึงกำหนดแล้ว ยังไม่ได้รับเงิน</h2><div class="sub">ถ้าเขาจ่ายแล้วให้กด “💰 รับเงิน” ถ้ายังไม่กด แปลว่าเขายังไม่จ่าย</div></div><button class="btn sm" data-go="debt">เปิดดู</button></div>
+    ${A.map(({ x, ii }) => `<div class="acct"><div class="mid"><b>${esc(x.r.data.name)}</b><div class="note">งวดที่ ${ii.paidN + 1} · กำหนด ${dThai(ii.due)} · ${ii.days > 0 ? '<span class="neg">เลยมา ' + ii.days + ' วัน</span>' : '<b>ครบกำหนดวันนี้</b>'}</div></div><div style="text-align:right"><div class="bal neg">${fmt(ii.next)}</div><button class="btn sm recv" data-debtpay="${esc(x.r.id)}">💰 รับเงิน</button></div></div>`).join('')}</div>`;
 }
 function renderDebt() {
   const el = $('#tab-debt'), L = debtList(), open = L.filter(x => x.left > 0), done = L.filter(x => x.left <= 0).slice(0, 10), td = today();
@@ -828,55 +839,54 @@ function renderDebt() {
         <button class="btn sm" data-editdebt="${esc(x.r.id)}">แก้ไข</button></div></div>`;
   };
   el.innerHTML = `
+    ${debtAlertHtml()}
     <div class="card"><div class="head"><div><h2>ลูกหนี้</h2><div class="sub">ค้างรับ ${open.length} ราย รวม ${fmt(sumAmt(open, x => x.left))} บาท</div></div><button class="btn sm pri" id="addDebt">+ เพิ่มลูกหนี้</button></div>
       ${open.map(row).join('') || '<div class="empty">ไม่มีลูกหนี้ค้างรับ กด “+ เพิ่มลูกหนี้” เมื่อให้ใครยืมเงิน</div>'}
       ${done.length ? '<p class="secttl">รับคืนครบแล้ว (ล่าสุด)</p>' + done.map(row).join('') : ''}</div>`;
 }
 function debtDialog(id) {
   const old = id ? db.recs[id] : null, d = old ? old.data : { name: '', amt: '', d: today(), due: '', note: '', a: '', old: false };
-  const got = old ? debtList().find(x => x.r.id === id).got : 0, isInst = d.plan === 'inst', nm = mKey(mIdx(ym(today())) + 1);
-  const totShow = isInst ? (d.tot || d.amt) : d.amt;
+  const got = old ? debtList().find(x => x.r.id === id).got : 0, isInst = d.plan === 'inst';
   openDlg(`<form id="df"><h2>${old ? 'แก้ไขลูกหนี้' : 'เพิ่มลูกหนี้'}</h2>
-    <label class="f"><span>ชื่อลูกหนี้</span><input name="name" required maxlength="80" value="${esc(d.name)}" placeholder="เช่น คุณสมชาย"></label>
-    <label class="f"><span>วิธีรับคืน</span><select name="plan"><option value="free" ${isInst ? '' : 'selected'}>ทยอยจ่าย (จ่ายเมื่อไหร่ก็ได้ ไม่กำหนดงวด)</option><option value="inst" ${isInst ? 'selected' : ''}>ผ่อนประจำ (ผ่อนทุกเดือน ยอดเท่ากัน)</option></select></label>
-    <label class="f"><span id="amtLbl">จำนวนเงินที่ให้ยืม (บาท)</span><input name="amt" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(totShow)}"></label>
-    <div id="instWrap" class="card" style="background:var(--wash);margin:0 0 12px;padding:12px">
-      <div class="grid2"><label class="f"><span>ยอดผ่อนต่องวด (บาท)</span><input name="per" type="number" inputmode="decimal" step="0.01" min="0.01" value="${esc(d.per || '')}"></label>
-      <label class="f"><span>ผ่อนทุกวันที่ (1-31)</span><input name="day" type="number" inputmode="numeric" min="1" max="31" value="${esc(d.day || '')}" placeholder="เช่น 5"></label></div>
-      <div class="grid2"><label class="f"><span>งวดแรกของเดือน</span><input name="st" type="month" value="${esc(d.st || nm)}"></label>
-      <label class="f"><span>ผ่อนมาแล้วกี่งวด (ก่อนจดในโปรแกรม)</span><input name="k0" type="number" inputmode="numeric" min="0" step="1" value="${esc(d.k0 || 0)}"></label></div>
-      <div class="note" id="instPrev"></div></div>
-    <div class="grid2"><label class="f"><span>วันที่ให้ยืม</span><input name="d" type="date" required value="${esc(d.d)}"></label>
-    <label class="f" id="dueWrap"><span>กำหนดคืน (ไม่บังคับ)</span><input name="due" type="date" value="${esc(d.due || '')}"></label></div>
-    ${old ? '' : `<label class="chk" id="oldWrap"><input type="checkbox" name="old"> เป็นหนี้ที่ค้างอยู่ก่อนแล้ว (ไม่ต้องตัดเงินออกจากบัญชี)</label>
-    <label class="f" id="fromWrap"><span>ให้ยืมจากบัญชีไหน</span><select name="a">${acctOptions(pickAcct('bank'), ['bank', 'cash'])}</select></label>`}
+    <label class="f"><span>ชื่อลูกหนี้</span><input name="name" required maxlength="80" value="${esc(d.name)}" placeholder="เช่น พุก"></label>
+    <label class="f"><span>ยอดที่ติดอยู่ (บาท)</span><input name="amt" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(d.amt)}" placeholder="เช่น 135000"></label>
+    <div class="grid2"><label class="f"><span>ผ่อนเดือนละ (บาท)</span><input name="per" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(d.per || '')}" placeholder="เช่น 15000"></label>
+    <label class="f" id="dayWrap"><span>ครบกำหนดทุกวันที่</span><input name="day" type="number" inputmode="numeric" min="1" max="31" value="${esc(d.day || '')}" placeholder="เช่น 5"></label></div>
+    <div class="note" id="instPrev" style="margin-bottom:10px">ไม่ผ่อนประจำ? เว้นช่อง “ผ่อนเดือนละ” ไว้ แล้วกดรับเงินเมื่อเขาจ่ายเป็นก้อนๆ ได้</div>
     <label class="f"><span>บันทึกช่วยจำ (ไม่บังคับ)</span><input name="note" maxlength="200" value="${esc(d.note || '')}"></label>
+    <details style="margin:4px 0 12px"><summary class="note" style="cursor:pointer">ตัวเลือกเพิ่มเติม</summary>
+      <div class="grid2" style="margin-top:8px"><label class="f"><span>วันที่เริ่มค้าง / ให้ยืม</span><input name="d" type="date" required value="${esc(d.d)}"></label>
+      <label class="f" id="dueWrap"><span>กำหนดคืนทั้งก้อน (ถ้าไม่ผ่อน)</span><input name="due" type="date" value="${esc(d.due || '')}"></label></div>
+      <label class="f" id="k0Wrap"><span>ผ่อนมาแล้วกี่งวด (ก่อนจดในโปรแกรม ไม่นับในยอดที่ติดอยู่)</span><input name="k0" type="number" inputmode="numeric" min="0" step="1" value="${esc(d.k0 || 0)}"></label>
+      ${old ? '' : `<label class="chk"><input type="checkbox" name="old" checked> เป็นหนี้ที่ค้างอยู่ก่อนแล้ว (ไม่ตัดเงินออกจากบัญชี)</label>
+      <label class="f" id="fromWrap"><span>ให้ยืมจากบัญชีไหน</span><select name="a">${acctOptions(pickAcct('bank'), ['bank', 'cash'])}</select></label>`}</details>
     <div class="row end">${old ? '<button type="button" class="btn danger" id="dbDel" style="margin-right:auto">ลบ</button>' : ''}<button type="button" class="btn" data-close>ยกเลิก</button><button class="btn pri">บันทึก</button></div></form>`);
   const f = $('#df'), linked = () => txs().filter(t => t.data.debt === id), E = f.elements;
   const ui = () => {
-    const inst = E.plan.value === 'inst', tot = r2(num(E.amt.value)), per = r2(num(E.per.value)), k0 = Math.max(0, Math.floor(num(E.k0.value)));
-    $('#instWrap').hidden = !inst; $('#dueWrap').hidden = inst; $('#amtLbl').textContent = inst ? 'ยอดหนี้ทั้งหมด (บาท)' : 'จำนวนเงินที่ให้ยืม (บาท)';
-    if (!old) { const hide = E.old.checked || (inst && k0 > 0); $('#fromWrap').hidden = hide; if (inst && k0 > 0) { E.old.checked = true; } }
-    if (inst) {
-      const rest = r2(tot - k0 * per), n = per > 0 ? Math.ceil(tot / per - 1e-6) : 0;
-      $('#instPrev').textContent = per > 0 && tot > 0 ? `ผ่อนทั้งหมด ${n} งวด · ผ่อนมาแล้ว ${k0} งวด (${fmt(k0 * per)} บาท) · ยอดเหลือ ${fmt(Math.max(0, rest))} บาท · อีก ${Math.max(0, n - k0)} งวด` : 'กรอกยอดหนี้ทั้งหมดและยอดผ่อนต่องวด แล้วโปรแกรมจะคำนวณยอดเหลือให้';
-    }
+    const amt = r2(num(E.amt.value)), per = r2(num(E.per.value)), inst = per > 0, k0 = Math.max(0, Math.floor(num(E.k0.value)));
+    $('#dayWrap').hidden = !inst; $('#k0Wrap').hidden = !inst; $('#dueWrap').hidden = inst;
+    if (!old) $('#fromWrap').hidden = E.old.checked;
+    if (inst) $('#instPrev').textContent = amt > 0 ? `ผ่อน ${Math.ceil(amt / per - 1e-6)} งวด · งวดละ ${fmt(per)} บาท · ถึงวันที่กำหนดแล้วยังไม่กดรับเงิน โปรแกรมจะเตือนว่าเขายังไม่จ่าย` : 'ใส่ยอดที่ติดอยู่ก่อน';
+    else $('#instPrev').textContent = 'ไม่ผ่อนประจำ? เว้นช่อง “ผ่อนเดือนละ” ไว้ แล้วกดรับเงินเมื่อเขาจ่ายเป็นก้อนๆ ได้';
   };
   f.addEventListener('input', ui); f.addEventListener('change', ui); ui();
   if ($('#dbDel')) $('#dbDel').onclick = () => { linked().forEach(t => removeRec(t.id)); removeRec(id); dlg.close(); render(); toast('ลบลูกหนี้และรายการที่เกี่ยวข้องแล้ว'); };
   f.onsubmit = ev => {
     ev.preventDefault();
-    const name = E.name.value.trim(), tot = r2(num(E.amt.value)), date = E.d.value, note = E.note.value.trim(), inst = E.plan.value === 'inst';
-    let due = E.due.value, extra = { plan: inst ? 'inst' : 'free' }, amt = tot;
-    if (!name) return toast('ใส่ชื่อลูกหนี้'); if (!(tot > 0)) return toast('ใส่จำนวนเงินมากกว่า 0');
+    const name = E.name.value.trim(), amt = r2(num(E.amt.value)), date = E.d.value, note = E.note.value.trim(), per = r2(num(E.per.value)), inst = per > 0;
+    let due = E.due.value, extra = { plan: 'free' };
+    if (!name) return toast('ใส่ชื่อลูกหนี้'); if (!(amt > 0)) return toast('ใส่ยอดที่ติดอยู่มากกว่า 0');
     if (inst) {
-      const per = r2(num(E.per.value)), day = Math.floor(num(E.day.value)), st = E.st.value, k0 = Math.max(0, Math.floor(num(E.k0.value)));
-      if (!(per > 0)) return toast('ใส่ยอดผ่อนต่องวด'); if (!(day >= 1 && day <= 31)) return toast('ใส่วันที่ผ่อน 1-31'); if (!/^\d{4}-\d{2}$/.test(st)) return toast('เลือกเดือนของงวดแรก');
-      amt = r2(tot - k0 * per);
-      if (!(amt > 0)) return toast('ผ่อนมาแล้วครบหรือเกินยอดหนี้ทั้งหมด ถ้าครบแล้วไม่ต้องจดลูกหนี้');
-      extra = { plan: 'inst', tot, per, day, st, k0 }; due = '';
+      const day = Math.floor(num(E.day.value)), k0 = Math.max(0, Math.floor(num(E.k0.value)));
+      if (!(day >= 1 && day <= 31)) return toast('ใส่วันที่ที่ต้องผ่อนของทุกเดือน (1-31)');
+      let st = d.st;
+      if (!old || !st) {                         /* month of installment #1 so that installment #(k0+1) falls on the next occurrence of that day */
+        const t0 = today(), nextM = +t0.slice(8, 10) <= day ? ym(t0) : mKey(mIdx(ym(t0)) + 1);
+        st = mKey(mIdx(nextM) - k0);
+      }
+      extra = { plan: 'inst', tot: r2(amt + k0 * per), per, day, st, k0 }; due = '';
     }
-    if (amt < got) return toast('ยอดคงเหลือต้องไม่น้อยกว่ายอดที่รับคืนไปแล้วในโปรแกรม (' + fmt(got) + ')');
+    if (amt < got) return toast('ยอดที่ติดอยู่ต้องไม่น้อยกว่ายอดที่รับคืนไปแล้วในโปรแกรม (' + fmt(got) + ')');
     const did = id || uid('d_'), loan = loanAcct();
     if (old) {
       put('debt', did, Object.assign({}, d, { name, amt, d: date, due, note }, extra));
@@ -892,8 +902,7 @@ function debtDialog(id) {
     dlg.close(); render(); toast('บันทึกแล้ว');
   };
   if (!old) E.name.focus();
-}
-function debtPay(id) {
+}function debtPay(id) {
   const x = debtList().find(v => v.r.id === id); if (!x) return;
   const ii = instInfo(x), def = ii ? ii.next : x.left;
   openDlg(`<form id="dpf"><h2>💰 รับเงินจากลูกหนี้</h2>
